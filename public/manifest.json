@@ -1,0 +1,19 @@
+{
+  "name": "RouteMe — পথ ও পরিকল্পনা",
+  "short_name": "RouteMe",
+  "description": "দৈনন্দিন কাজ, No-Snooze অ্যালার্ম, স্টাডি ট্র্যাকার, রুট প্ল্যানার ও প্রোগ্রেস অ্যানালিটিক্স।",
+  "start_url": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#F7F4EE",
+  "theme_color": "#C84B31",
+  "lang": "bn",
+  "icons": [
+    {
+      "src": "/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

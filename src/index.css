@@ -1,0 +1,123 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+:root {
+  --rm-paper: #f7f4ee;
+  --rm-card: #fffdf9;
+  --rm-surface: #efeae0;
+  --rm-ink: #1c1917;
+  --rm-muted: #6b6258;
+  --rm-line: #e2dad0;
+  --rm-brand: #c84b31;
+  --rm-brand-hover: #ad3d25;
+  --rm-brand-soft: #fbeae5;
+  --rm-pine: #2d5a43;
+  --rm-pine-soft: #e6f0ea;
+  --rm-ochre: #b87d1e;
+  --rm-ochre-soft: #f9efd9;
+  --rm-dot: rgba(28, 25, 23, 0.065);
+}
+
+.dark {
+  --rm-paper: #141210;
+  --rm-card: #1d1a17;
+  --rm-surface: #27231f;
+  --rm-ink: #f5f1ea;
+  --rm-muted: #a69b8d;
+  --rm-line: #322c26;
+  --rm-brand: #dc5f45;
+  --rm-brand-hover: #e57159;
+  --rm-brand-soft: #3a1f19;
+  --rm-pine: #4f9470;
+  --rm-pine-soft: #1a2e24;
+  --rm-ochre: #d8a24a;
+  --rm-ochre-soft: #332714;
+  --rm-dot: rgba(245, 241, 234, 0.055);
+}
+
+@layer base {
+  html,
+  body {
+    background-color: var(--rm-paper);
+    color: var(--rm-ink);
+    font-family: 'Plus Jakarta Sans', 'Hind Siliguri', system-ui, -apple-system, sans-serif;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  body {
+    background-image: radial-gradient(var(--rm-dot) 1px, transparent 1px);
+    background-size: 22px 22px;
+  }
+}
+
+.font-display {
+  font-family: 'Fraunces', 'Hind Siliguri', Georgia, serif;
+}
+
+.font-mono-num {
+  font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+.rm-card {
+  background-color: var(--rm-card);
+  border: 1px solid var(--rm-line);
+  box-shadow: 0 1px 2px rgba(28, 25, 23, 0.04), 0 6px 18px -14px rgba(28, 25, 23, 0.14);
+}
+
+.dark .rm-card {
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.03) inset, 0 8px 24px -16px rgba(0, 0, 0, 0.6);
+}
+
+.rm-input {
+  background-color: var(--rm-paper);
+  border: 1px solid var(--rm-line);
+  color: var(--rm-ink);
+  transition: border-color 150ms ease, background-color 150ms ease, box-shadow 150ms ease;
+}
+
+.rm-input::placeholder {
+  color: var(--rm-muted);
+  opacity: 0.72;
+}
+
+.rm-input:focus {
+  outline: none;
+  border-color: var(--rm-brand);
+  background-color: var(--rm-card);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--rm-brand) 16%, transparent);
+}
+
+.rm-btn-primary {
+  background-color: var(--rm-brand);
+  color: #fffdf9;
+  transition: background-color 150ms ease, transform 100ms ease;
+}
+
+.rm-btn-primary:hover:not(:disabled) {
+  background-color: var(--rm-brand-hover);
+}
+
+.rm-btn-primary:active:not(:disabled) {
+  transform: translateY(1px);
+}
+
+.rm-btn-secondary {
+  background-color: var(--rm-surface);
+  border: 1px solid var(--rm-line);
+  color: var(--rm-ink);
+  transition: background-color 150ms ease, border-color 150ms ease;
+}
+
+.rm-btn-secondary:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--rm-ink) 28%, var(--rm-line));
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
