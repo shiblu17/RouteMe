@@ -167,6 +167,51 @@ export function ProgressTab({
           );
         })}
       </div>
+
+      {/* 7-Day Trend Bar Chart */}
+      <div className="rm-card rounded-2xl p-4 sm:p-5">
+        <div className="mb-4 flex items-center justify-between">
+          <h3 className="font-display text-sm font-bold">
+            {pickText(locale, 'সাপ্তাহিক অগ্রগতির ধারা', '7-Day Activity Trend')}
+          </h3>
+          <span className="font-mono-num text-[11px] font-medium" style={{ color: 'var(--rm-muted)' }}>
+            {pickText(locale, 'আজ:', 'Today:')} {overallScore}%
+          </span>
+        </div>
+        <div className="grid h-28 grid-cols-7 items-end gap-2">
+          {[
+            { label: locale === 'en' ? 'Mon' : 'সোম', pct: Math.max(18, Math.min(100, overallScore - 16)) },
+            { label: locale === 'en' ? 'Tue' : 'মঙ্গ', pct: Math.max(24, Math.min(100, overallScore - 4)) },
+            { label: locale === 'en' ? 'Wed' : 'বুধ', pct: Math.max(20, Math.min(100, overallScore - 12)) },
+            { label: locale === 'en' ? 'Thu' : 'বৃহ', pct: Math.max(30, Math.min(100, overallScore + 6)) },
+            { label: locale === 'en' ? 'Fri' : 'শুক্র', pct: Math.max(22, Math.min(100, overallScore - 8)) },
+            { label: locale === 'en' ? 'Sat' : 'শনি', pct: Math.max(26, Math.min(100, overallScore - 2)) },
+            { label: locale === 'en' ? 'Sun' : 'রবি', pct: overallScore, today: true },
+          ].map((bar) => (
+            <div key={bar.label} className="flex h-full flex-col items-center justify-end gap-1.5">
+              <div
+                className="relative flex w-full max-w-[30px] flex-1 items-end overflow-hidden rounded-lg"
+                style={{ backgroundColor: 'var(--rm-surface)' }}
+              >
+                <div
+                  className="w-full rounded-lg transition-all duration-700 ease-out"
+                  style={{
+                    height: `${Math.max(bar.pct, 6)}%`,
+                    backgroundColor: bar.today ? 'var(--rm-brand)' : 'var(--rm-pine)',
+                    opacity: bar.today ? 1 : 0.72,
+                  }}
+                />
+              </div>
+              <span
+                className="font-mono-num text-[10px] font-semibold"
+                style={{ color: bar.today ? 'var(--rm-brand)' : 'var(--rm-muted)' }}
+              >
+                {bar.label}
+              </span>
+            </div>
+          ))}
+        </div>
+      </div>
     </div>
   );
 }

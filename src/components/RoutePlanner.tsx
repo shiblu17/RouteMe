@@ -166,102 +166,111 @@ export function RoutePlanner({
             )}
           </div>
         ) : (
-          stops.map((stop, index) => (
-            <div
-              key={stop.id}
-              className={`flex items-start justify-between gap-3 rounded-2xl border p-4 transition-all duration-200 ${
-                stop.completed ? 'opacity-65' : 'rm-card rm-card-interactive'
-              }`}
-              style={
-                stop.completed
-                  ? { backgroundColor: 'var(--rm-surface)', borderColor: 'var(--rm-line)' }
-                  : undefined
-              }
-            >
-              <div className="flex min-w-0 flex-1 items-start gap-3">
-                <button
-                  type="button"
-                  onClick={() => onToggleStop(stop.id)}
-                  className={`rm-press font-mono-num mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full border text-xs font-bold ${
-                    stop.completed ? 'rm-pop' : ''
-                  }`}
-                  style={
-                    stop.completed
-                      ? {
-                          borderColor: 'var(--rm-pine)',
-                          backgroundColor: 'var(--rm-pine)',
-                          color: '#fffdf9',
-                        }
-                      : {
-                          borderColor: 'var(--rm-brand)',
-                          backgroundColor: 'var(--rm-brand-soft)',
-                          color: 'var(--rm-brand)',
-                        }
-                  }
-                >
-                  {stop.completed ? <Check className="h-3.5 w-3.5 stroke-[3]" /> : index + 1}
-                </button>
-
-                <div className="min-w-0 flex-1">
-                  <p className={`text-sm font-semibold ${stop.completed ? 'line-through opacity-70' : ''}`}>
-                    {stop.title}
-                  </p>
-                  {stop.note && (
-                    <p className="mt-0.5 text-xs" style={{ color: 'var(--rm-muted)' }}>
-                      {stop.note}
-                    </p>
-                  )}
-                  <a
-                    href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(stop.location)}`}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="rm-press mt-2 inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] font-medium hover:opacity-85"
-                    style={{
-                      backgroundColor: 'var(--rm-ochre-soft)',
-                      borderColor: 'color-mix(in srgb, var(--rm-ochre) 35%, transparent)',
-                      color: 'var(--rm-ochre)',
-                    }}
+          <div className="relative space-y-2.5">
+            {stops.length > 1 && (
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute bottom-10 left-[27px] top-8 border-l-2 border-dashed"
+                style={{ borderColor: 'color-mix(in srgb, var(--rm-brand) 38%, transparent)' }}
+              />
+            )}
+            {stops.map((stop, index) => (
+              <div
+                key={stop.id}
+                className={`relative flex items-start justify-between gap-3 rounded-2xl border p-4 transition-all duration-200 ${
+                  stop.completed ? 'opacity-70' : 'rm-card rm-card-interactive'
+                }`}
+                style={
+                  stop.completed
+                    ? { backgroundColor: 'var(--rm-surface)', borderColor: 'var(--rm-line)' }
+                    : undefined
+                }
+              >
+                <div className="flex min-w-0 flex-1 items-start gap-3">
+                  <button
+                    type="button"
+                    onClick={() => onToggleStop(stop.id)}
+                    className={`rm-press font-mono-num relative z-10 mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full border-2 text-xs font-bold shadow-xs ${
+                      stop.completed ? 'rm-pop' : ''
+                    }`}
+                    style={
+                      stop.completed
+                        ? {
+                            borderColor: 'var(--rm-pine)',
+                            backgroundColor: 'var(--rm-pine)',
+                            color: '#fffdf9',
+                          }
+                        : {
+                            borderColor: 'var(--rm-brand)',
+                            backgroundColor: 'var(--rm-card)',
+                            color: 'var(--rm-brand)',
+                          }
+                    }
                   >
-                    <MapPin className="h-3 w-3" />
-                    <span>{stop.location}</span>
-                    <ExternalLink className="h-2.5 w-2.5" />
-                  </a>
+                    {stop.completed ? <Check className="h-3.5 w-3.5 stroke-[3]" /> : index + 1}
+                  </button>
+
+                  <div className="min-w-0 flex-1">
+                    <p className={`text-sm font-semibold ${stop.completed ? 'line-through opacity-70' : ''}`}>
+                      {stop.title}
+                    </p>
+                    {stop.note && (
+                      <p className="mt-0.5 text-xs" style={{ color: 'var(--rm-muted)' }}>
+                        {stop.note}
+                      </p>
+                    )}
+                    <a
+                      href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(stop.location)}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="rm-press mt-2 inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] font-medium hover:opacity-85"
+                      style={{
+                        backgroundColor: 'var(--rm-ochre-soft)',
+                        borderColor: 'color-mix(in srgb, var(--rm-ochre) 35%, transparent)',
+                        color: 'var(--rm-ochre)',
+                      }}
+                    >
+                      <MapPin className="h-3 w-3" />
+                      <span>{stop.location}</span>
+                      <ExternalLink className="h-2.5 w-2.5" />
+                    </a>
+                  </div>
+                </div>
+
+                <div className="flex shrink-0 items-center gap-0.5">
+                  <button
+                    type="button"
+                    onClick={() => onMoveStop(stop.id, 'up')}
+                    disabled={index === 0}
+                    aria-label="Move up"
+                    className="rm-press rounded-lg p-1.5 opacity-60 hover:opacity-100 disabled:opacity-25"
+                    style={{ color: 'var(--rm-ink)' }}
+                  >
+                    <ArrowUp className="h-4 w-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onMoveStop(stop.id, 'down')}
+                    disabled={index === stops.length - 1}
+                    aria-label="Move down"
+                    className="rm-press rounded-lg p-1.5 opacity-60 hover:opacity-100 disabled:opacity-25"
+                    style={{ color: 'var(--rm-ink)' }}
+                  >
+                    <ArrowDown className="h-4 w-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onDeleteStop(stop.id)}
+                    aria-label="Delete stop"
+                    className="rm-press rounded-lg p-1.5 opacity-60 hover:opacity-100"
+                    style={{ color: 'var(--rm-brand)' }}
+                  >
+                    <Trash2 className="h-4 w-4" />
+                  </button>
                 </div>
               </div>
-
-              <div className="flex shrink-0 items-center gap-0.5">
-                <button
-                  type="button"
-                  onClick={() => onMoveStop(stop.id, 'up')}
-                  disabled={index === 0}
-                  aria-label="Move up"
-                  className="rm-press rounded-lg p-1.5 opacity-60 hover:opacity-100 disabled:opacity-25"
-                  style={{ color: 'var(--rm-ink)' }}
-                >
-                  <ArrowUp className="h-4 w-4" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onMoveStop(stop.id, 'down')}
-                  disabled={index === stops.length - 1}
-                  aria-label="Move down"
-                  className="rm-press rounded-lg p-1.5 opacity-60 hover:opacity-100 disabled:opacity-25"
-                  style={{ color: 'var(--rm-ink)' }}
-                >
-                  <ArrowDown className="h-4 w-4" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onDeleteStop(stop.id)}
-                  aria-label="Delete stop"
-                  className="rm-press rounded-lg p-1.5 opacity-60 hover:opacity-100"
-                  style={{ color: 'var(--rm-brand)' }}
-                >
-                  <Trash2 className="h-4 w-4" />
-                </button>
-              </div>
-            </div>
-          ))
+            ))}
+          </div>
         )}
       </div>
     </div>

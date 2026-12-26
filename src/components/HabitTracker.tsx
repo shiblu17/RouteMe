@@ -32,6 +32,17 @@ export function HabitTracker({
   };
 
   const completedToday = habits.filter((h) => h.lastCompletedDate === todayKey).length;
+  const maxActiveStreak = habits.reduce((max, h) => {
+    const active =
+      h.lastCompletedDate === todayKey || h.lastCompletedDate === yesterdayKey ? h.streak : 0;
+    return Math.max(max, active);
+  }, 0);
+
+  const dayLabels =
+    locale === 'en'
+      ? ['M', 'T', 'W', 'T', 'F', 'S', 'S']
+      : ['সো', 'ম', 'বু', 'বৃ', 'শু', 'শ', 'র'];
+  const todayIdx = (new Date().getDay() + 6) % 7; // Mon=0 .. Sun=6
 
   return (
     <div className="space-y-4">
@@ -53,6 +64,58 @@ export function HabitTracker({
           >
             {completedToday}/{habits.length} {pickText(locale, 'আজ সম্পন্ন', 'done today')}
           </span>
+        </div>
+
+        {/* 7-day weekly consistency dot strip */}
+        <div
+          className="mb-3.5 grid grid-cols-7 gap-1.5 rounded-xl border px-2.5 py-2.5 text-center"
+          style={{
+            backgroundColor: 'var(--rm-paper)',
+            borderColor: 'var(--rm-line)',
+          }}
+        >
+          {dayLabels.map((lbl, idx) => {
+            const isToday = idx === todayIdx;
+            const daysAgo = (todayIdx - idx + 7) % 7;
+            const isFilled =
+              (isToday && completedToday > 0) ||
+              (!isToday && idx < todayIdx && daysAgo <= maxActiveStreak);
+
+            return (
+              <div key={`${lbl}-${idx}`} className="flex flex-col items-center gap-1.5">
+                <span
+                  className="text-[10px] font-semibold"
+                  style={{ color: isToday ? 'var(--rm-brand)' : 'var(--rm-muted)' }}
+                >
+                  {lbl}
+                </span>
+                <span
+                  className={`flex h-5 w-5 items-center justify-center rounded-full border transition-all ${
+                    isFilled ? 'rm-pop' : ''
+                  }`}
+                  style={
+                    isFilled
+                      ? {
+                          backgroundColor: 'var(--rm-pine)',
+                          borderColor: 'var(--rm-pine)',
+                          color: '#fffdf9',
+                        }
+                      : isToday
+                        ? {
+                            backgroundColor: 'var(--rm-brand-soft)',
+                            borderColor: 'var(--rm-brand)',
+                          }
+                        : {
+                            backgroundColor: 'var(--rm-card)',
+                            borderColor: 'var(--rm-line)',
+                          }
+                  }
+                >
+                  {isFilled && <Check className="h-3 w-3 stroke-[3]" />}
+                </span>
+              </div>
+            );
+          })}
         </div>
 
         <form onSubmit={handleSubmit} className="flex gap-2">

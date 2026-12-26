@@ -285,23 +285,28 @@ export function AlarmTab({
 
                 <button
                   type="button"
+                  role="switch"
+                  aria-checked={alarm.enabled}
+                  aria-label={alarm.enabled ? 'Disable alarm' : 'Enable alarm'}
                   onClick={() => onToggleAlarm(alarm.id)}
-                  className="rm-press rounded-lg border px-2.5 py-1.5 text-xs font-semibold"
+                  className="rm-press relative inline-flex h-7 w-12 shrink-0 items-center rounded-full border p-0.5 transition-colors duration-200"
                   style={
                     alarm.enabled
                       ? {
-                          backgroundColor: 'var(--rm-pine-soft)',
-                          borderColor: 'color-mix(in srgb, var(--rm-pine) 35%, transparent)',
-                          color: 'var(--rm-pine)',
+                          backgroundColor: 'var(--rm-pine)',
+                          borderColor: 'var(--rm-pine)',
                         }
                       : {
                           backgroundColor: 'var(--rm-surface)',
                           borderColor: 'var(--rm-line)',
-                          color: 'var(--rm-muted)',
                         }
                   }
                 >
-                  {alarm.enabled ? pickText(locale, 'চালু', 'On') : pickText(locale, 'বন্ধ', 'Off')}
+                  <span
+                    className={`h-5 w-5 rounded-full bg-[#FFFDF9] shadow-xs transition-transform duration-200 ${
+                      alarm.enabled ? 'translate-x-5' : 'translate-x-0'
+                    }`}
+                  />
                 </button>
 
                 <button

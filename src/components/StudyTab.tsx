@@ -198,10 +198,24 @@ export function StudyTab({
                   )}
                 </div>
                 <h3 className="mt-1.5 text-sm font-bold">{item.chapter}</h3>
-                <p className="mt-0.5 text-xs" style={{ color: 'var(--rm-muted)' }}>
-                  {pickText(locale, 'কী-ওয়ার্ড:', 'Keywords:')} {item.keywords}{' '}
-                  {item.pdfName ? `• PDF: ${item.pdfName}` : ''}
-                </p>
+                <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                  <span className="text-xs" style={{ color: 'var(--rm-muted)' }}>
+                    {pickText(locale, 'কী-ওয়ার্ড:', 'Keywords:')} {item.keywords}
+                  </span>
+                  {item.pdfName && (
+                    <span
+                      className="inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] font-medium"
+                      style={{
+                        backgroundColor: 'var(--rm-paper)',
+                        borderColor: 'var(--rm-line)',
+                        color: 'var(--rm-ink)',
+                      }}
+                    >
+                      <FileText className="h-3 w-3" style={{ color: 'var(--rm-brand)' }} />
+                      {item.pdfName}
+                    </span>
+                  )}
+                </div>
               </div>
 
               <button
