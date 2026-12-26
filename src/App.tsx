@@ -203,17 +203,19 @@ export function App() {
 
         playLoop();
         const intervalMs =
-          ringtone === 'tornado'
+          ringtone === 'tornado' || ringtone === 'rooster'
             ? 2450
-            : ringtone === 'klaxon'
-              ? 1850
-              : ringtone === 'chime'
-                ? 1800
-                : ringtone === 'airhorn' || ringtone === 'emergency'
-                  ? 1620
-                  : ringtone === 'siren'
-                    ? 1350
-                    : 1200;
+            : ringtone === 'train_horn'
+              ? 2050
+              : ringtone === 'klaxon' || ringtone === 'police'
+                ? 1850
+                : ringtone === 'chime'
+                  ? 1800
+                  : ringtone === 'airhorn' || ringtone === 'emergency' || ringtone === 'ambulance'
+                    ? 1620
+                    : ringtone === 'siren'
+                      ? 1350
+                      : 1200;
         beepTimerRef.current = window.setInterval(playLoop, intervalMs);
       } catch {
         // Browser may block autoplay before interaction

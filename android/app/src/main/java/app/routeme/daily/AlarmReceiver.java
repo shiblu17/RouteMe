@@ -67,6 +67,18 @@ public class AlarmReceiver extends BroadcastReceiver {
         if (ringtoneKey != null) {
             int rawRes = 0;
             switch (ringtoneKey) {
+                case "rooster":
+                    rawRes = R.raw.alarm_rooster;
+                    break;
+                case "ambulance":
+                    rawRes = R.raw.alarm_ambulance;
+                    break;
+                case "police":
+                    rawRes = R.raw.alarm_police;
+                    break;
+                case "train_horn":
+                    rawRes = R.raw.alarm_train;
+                    break;
                 case "airhorn":
                     rawRes = R.raw.alarm_airhorn;
                     break;

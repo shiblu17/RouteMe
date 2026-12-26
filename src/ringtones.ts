@@ -7,6 +7,10 @@ export interface RingtoneMeta {
 }
 
 export const RINGTONES: RingtoneMeta[] = [
+  { id: 'rooster', bn: 'মোরগের ডাক (ভোরের)', en: 'Rooster Crow (Morning)' },
+  { id: 'ambulance', bn: 'অ্যাম্বুলেন্স সাইরেন', en: 'Ambulance Siren' },
+  { id: 'police', bn: 'পুলিশ সাইরেন (ইয়েল্প)', en: 'Police Siren (Yelp)' },
+  { id: 'train_horn', bn: 'ট্রেনের হর্ন (গভীর)', en: 'Train Horn (Heavy)' },
   { id: 'airhorn', bn: 'এয়ার হর্ন ব্লাস্ট (খুব জোরে)', en: 'Air Horn Blast (Loud)' },
   { id: 'emergency', bn: 'ইমারজেন্সি অ্যালার্ট (তীব্র)', en: 'Emergency Alert (Intense)' },
   { id: 'tornado', bn: 'টর্নেডো সাইরেন (গভীর)', en: 'Tornado Siren (Heavy)' },
@@ -53,6 +57,64 @@ export function triggerRingtoneBurst(ctx: AudioContext, ringtone: AlarmRingtone 
   }
 
   switch (ringtone) {
+    case 'rooster': {
+      const syllables: [number, number, number, number][] = [
+        [0.05, 0.17, 620, 920],
+        [0.26, 0.16, 850, 740],
+        [0.46, 0.22, 920, 1280],
+        [0.72, 0.22, 1180, 1020],
+        [0.98, 1.05, 1340, 680],
+      ];
+      syllables.forEach(([offset, dur, f0, f1]) => {
+        const t = ctx.currentTime + offset;
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'sawtooth';
+        osc.frequency.setValueAtTime(f0, t);
+        osc.frequency.linearRampToValueAtTime(f1, t + dur);
+        gain.gain.setValueAtTime(0.001, t);
+        gain.gain.linearRampToValueAtTime(0.16, t + 0.02);
+        gain.gain.exponentialRampToValueAtTime(0.001, t + dur);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(t);
+        osc.stop(t + dur + 0.03);
+      });
+      break;
+    }
+    case 'ambulance': {
+      [0.0, 0.4, 0.8, 1.2].forEach((offset, idx) => {
+        const f = idx % 2 === 0 ? 680 : 920;
+        playTone(ctx, f, offset, 0.38, 'sawtooth', 0.14);
+        playTone(ctx, f * 2, offset, 0.38, 'sine', 0.06);
+      });
+      break;
+    }
+    case 'police': {
+      const t = ctx.currentTime;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(650, t);
+      for (let i = 0; i < 4; i++) {
+        const b = t + i * 0.45;
+        osc.frequency.linearRampToValueAtTime(1600, b + 0.225);
+        osc.frequency.linearRampToValueAtTime(650, b + 0.45);
+      }
+      gain.gain.setValueAtTime(0.13, t);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 1.8);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(t);
+      osc.stop(t + 1.82);
+      break;
+    }
+    case 'train_horn': {
+      [155.56, 196.0, 233.08, 311.13].forEach((f) => {
+        playTone(ctx, f, 0.0, 1.85, 'sawtooth', 0.09);
+      });
+      break;
+    }
     case 'airhorn': {
       const freqs = [293.66, 369.99, 440.0, 587.33];
       [0.0, 0.68].forEach((offset, idx) => {
@@ -167,7 +229,7 @@ export function previewRingtone(ringtone: AlarmRingtone): void {
     triggerRingtoneBurst(ctx, ringtone);
     window.setTimeout(() => {
       ctx.close().catch(() => {});
-    }, ringtone === 'tornado' ? 2500 : 1950);
+    }, ringtone === 'tornado' || ringtone === 'rooster' ? 2500 : 2050);
   } catch {
     // Ignore autoplay errors
   }
