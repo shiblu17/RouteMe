@@ -27,6 +27,17 @@ export interface NativeOtaResult {
   applied?: boolean;
 }
 
+export interface DndStatus {
+  granted: boolean;
+  active: boolean;
+}
+
+export interface FocusModeResult {
+  ok: boolean;
+  dndActive?: boolean;
+  pinned?: boolean;
+}
+
 interface RouteMeAlarmNative {
   scheduleAlarm(opts: {
     id: string;
@@ -50,6 +61,13 @@ interface RouteMeAlarmNative {
   openBatterySettings(): Promise<void>;
   getAppVersion(): Promise<NativeAppVersion>;
   applyOtaUpdate(opts: { bundleUrl: string; webHash: string }): Promise<NativeOtaResult>;
+  getDndStatus(): Promise<DndStatus>;
+  requestDndPermission(): Promise<void>;
+  setFocusMode(opts: {
+    active: boolean;
+    enableDnd: boolean;
+    pinScreen: boolean;
+  }): Promise<FocusModeResult>;
   addListener(
     eventName: 'alarmTriggered',
     listenerFunc: (data: {
@@ -169,6 +187,37 @@ export async function applyNativeOtaUpdate(
   if (!isNativeAlarmSupported()) return null;
   try {
     return await NativePlugin.applyOtaUpdate({ bundleUrl, webHash });
+  } catch {
+    return null;
+  }
+}
+
+export async function getNativeDndStatus(): Promise<DndStatus> {
+  if (!isNativeAlarmSupported()) return { granted: false, active: false };
+  try {
+    return await NativePlugin.getDndStatus();
+  } catch {
+    return { granted: false, active: false };
+  }
+}
+
+export async function requestNativeDndPermission(): Promise<void> {
+  if (!isNativeAlarmSupported()) return;
+  try {
+    await NativePlugin.requestDndPermission();
+  } catch {
+    // Ignore
+  }
+}
+
+export async function setNativeFocusMode(
+  active: boolean,
+  enableDnd: boolean,
+  pinScreen: boolean,
+): Promise<FocusModeResult | null> {
+  if (!isNativeAlarmSupported()) return null;
+  try {
+    return await NativePlugin.setFocusMode({ active, enableDnd, pinScreen });
   } catch {
     return null;
   }

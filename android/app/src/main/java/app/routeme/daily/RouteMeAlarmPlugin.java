@@ -2,6 +2,7 @@ package app.routeme.daily;
 
 import android.Manifest;
 import android.app.AlarmManager;
+import android.app.NotificationManager;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageInfo;
@@ -9,6 +10,7 @@ import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.os.Build;
 import android.provider.Settings;
+import android.view.WindowManager;
 import androidx.core.content.ContextCompat;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
@@ -25,6 +27,10 @@ import com.getcapacitor.annotation.PermissionCallback;
     }
 )
 public class RouteMeAlarmPlugin extends Plugin {
+
+    private int previousInterruptionFilter = -1;
+    private boolean didEnableDnd = false;
+    private boolean didPinScreen = false;
 
     @PluginMethod
     public void scheduleAlarm(PluginCall call) {
@@ -187,6 +193,85 @@ public class RouteMeAlarmPlugin extends Plugin {
                 call.reject("OTA sync failed: " + e.getMessage());
             }
         }).start();
+    }
+
+    @PluginMethod
+    public void getDndStatus(PluginCall call) {
+        JSObject ret = new JSObject();
+        NotificationManager nm = (NotificationManager) getContext().getSystemService(Context.NOTIFICATION_SERVICE);
+        boolean granted = nm != null && nm.isNotificationPolicyAccessGranted();
+        boolean active = granted && nm.getCurrentInterruptionFilter() != NotificationManager.INTERRUPTION_FILTER_ALL;
+        ret.put("granted", granted);
+        ret.put("active", active);
+        call.resolve(ret);
+    }
+
+    @PluginMethod
+    public void requestDndPermission(PluginCall call) {
+        try {
+            Intent intent = new Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS);
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            getContext().startActivity(intent);
+        } catch (Exception ignored) {}
+        call.resolve();
+    }
+
+    @PluginMethod
+    public void setFocusMode(PluginCall call) {
+        boolean active = Boolean.TRUE.equals(call.getBoolean("active", false));
+        boolean enableDnd = Boolean.TRUE.equals(call.getBoolean("enableDnd", false));
+        boolean pinScreen = Boolean.TRUE.equals(call.getBoolean("pinScreen", false));
+
+        getActivity().runOnUiThread(() -> {
+            // Keep screen awake during active Pomodoro session
+            try {
+                if (active) {
+                    getActivity().getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+                } else {
+                    getActivity().getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+                }
+            } catch (Exception ignored) {}
+
+            // Auto Do Not Disturb (silence notifications & pop-ups)
+            try {
+                NotificationManager nm = (NotificationManager) getContext().getSystemService(Context.NOTIFICATION_SERVICE);
+                if (nm != null && nm.isNotificationPolicyAccessGranted()) {
+                    if (active && enableDnd) {
+                        if (!didEnableDnd) {
+                            previousInterruptionFilter = nm.getCurrentInterruptionFilter();
+                            didEnableDnd = true;
+                        }
+                        nm.setInterruptionFilter(NotificationManager.INTERRUPTION_FILTER_PRIORITY);
+                    } else if (!active && didEnableDnd) {
+                        int restore = previousInterruptionFilter >= 0
+                            ? previousInterruptionFilter
+                            : NotificationManager.INTERRUPTION_FILTER_ALL;
+                        nm.setInterruptionFilter(restore);
+                        didEnableDnd = false;
+                        previousInterruptionFilter = -1;
+                    }
+                }
+            } catch (Exception ignored) {}
+
+            // Android Screen Pinning (App Lock Task)
+            try {
+                if (active && pinScreen && !didPinScreen) {
+                    getActivity().startLockTask();
+                    didPinScreen = true;
+                } else if (!active && didPinScreen) {
+                    getActivity().stopLockTask();
+                    didPinScreen = false;
+                }
+            } catch (Exception ignored) {
+                didPinScreen = false;
+            }
+
+            JSObject ret = new JSObject();
+            ret.put("ok", true);
+            ret.put("dndActive", didEnableDnd);
+            ret.put("pinned", didPinScreen);
+            call.resolve(ret);
+        });
     }
 
     private void openExactAlarmSettingsIfNeeded(Context ctx) {

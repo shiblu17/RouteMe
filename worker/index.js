@@ -122,16 +122,16 @@ export default {
 
           const origin = url.origin;
           return json({
-            versionCode: 6,
-            versionName: '1.5',
+            versionCode: 7,
+            versionName: '1.6',
             downloadUrl:
               'https://github.com/shiblu17/RouteMe/releases/latest/download/RouteMe.apk',
             webHash: ota?.webHash || null,
             webBundleSize: ota?.size || null,
             webBundleUrl: ota?.webHash ? `${origin}/ota/bundle.zip?v=${ota.webHash}` : null,
             notes: {
-              bn: 'সাইলেন্ট অটো OTA আপডেট সিস্টেম যুক্ত হয়েছে — এখন থেকে অ্যাপ রি-ইনস্টল ছাড়াই নতুন ফিচার অটো সিঙ্ক হবে!',
-              en: 'Added silent auto OTA live updates — new features now sync automatically without reinstalling the APK!',
+              bn: 'স্ট্রিক্ট ফোকাস লক, অটো Do Not Disturb (DND) ও Android স্ক্রিন পিনিং যুক্ত করা হয়েছে।',
+              en: 'Added Strict Focus Lock, Auto Do Not Disturb (DND), and Android Screen Pinning.',
             },
             updatedAt: ota?.builtAt || '2026-12-27',
           });
