@@ -1,0 +1,76 @@
+import { Capacitor } from '@capacitor/core';
+import type { AuthUser, SyncData } from './types';
+
+const API_BASE = Capacitor.isNativePlatform()
+  ? 'https://routeme.atiquzzaman116592.workers.dev'
+  : '';
+
+interface AuthResponse {
+  token: string;
+  user: AuthUser;
+}
+
+async function apiFetch<T>(path: string, opts: RequestInit = {}, token?: string | null): Promise<T> {
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+    ...((opts.headers as Record<string, string>) || {}),
+  };
+  if (token) {
+    headers.Authorization = `Bearer ${token}`;
+  }
+
+  const res = await fetch(`${API_BASE}${path}`, {
+    ...opts,
+    headers,
+  });
+
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(data?.error || `Request failed (${res.status})`);
+  }
+  return data as T;
+}
+
+export function signupApi(name: string, email: string, password: string): Promise<AuthResponse> {
+  return apiFetch<AuthResponse>('/api/auth/signup', {
+    method: 'POST',
+    body: JSON.stringify({ name, email, password }),
+  });
+}
+
+export function loginApi(email: string, password: string): Promise<AuthResponse> {
+  return apiFetch<AuthResponse>('/api/auth/login', {
+    method: 'POST',
+    body: JSON.stringify({ email, password }),
+  });
+}
+
+export function meApi(token: string): Promise<{ user: AuthUser }> {
+  return apiFetch<{ user: AuthUser }>('/api/auth/me', { method: 'GET' }, token);
+}
+
+export function logoutApi(token: string): Promise<{ ok: boolean }> {
+  return apiFetch<{ ok: boolean }>('/api/auth/logout', { method: 'POST' }, token);
+}
+
+export function pullSyncApi(token: string): Promise<{ data: SyncData | null; updatedAt: string | null }> {
+  return apiFetch<{ data: SyncData | null; updatedAt: string | null }>(
+    '/api/sync',
+    { method: 'GET' },
+    token,
+  );
+}
+
+export function pushSyncApi(
+  token: string,
+  data: SyncData,
+): Promise<{ ok: boolean; updatedAt: string }> {
+  return apiFetch<{ ok: boolean; updatedAt: string }>(
+    '/api/sync',
+    {
+      method: 'PUT',
+      body: JSON.stringify({ data }),
+    },
+    token,
+  );
+}

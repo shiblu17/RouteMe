@@ -63,3 +63,24 @@ export type ActiveTab = 'tasks' | 'habits' | 'route' | 'alarm' | 'study' | 'focu
 export type ThemeMode = 'light' | 'dark';
 
 export type Locale = 'bn' | 'en';
+
+export type ClockFormat = '12h' | '24h';
+
+export interface AuthUser {
+  id: string;
+  name: string;
+  email: string;
+  createdAt?: string;
+}
+
+export interface SyncData {
+  tasks: Task[];
+  habits: Habit[];
+  routeStops: RouteStop[];
+  alarms: AlarmItem[];
+  milestones: StudyMilestone[];
+  scratchpad: string;
+  theme?: ThemeMode;
+  locale?: Locale;
+  clockFormat?: ClockFormat;
+}

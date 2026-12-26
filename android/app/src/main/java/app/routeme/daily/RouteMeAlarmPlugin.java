@@ -126,6 +126,16 @@ public class RouteMeAlarmPlugin extends Plugin {
         call.resolve();
     }
 
+    @PluginMethod
+    public void openBatterySettings(PluginCall call) {
+        try {
+            Intent intent = new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS);
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            getContext().startActivity(intent);
+        } catch (Exception ignored) {}
+        call.resolve();
+    }
+
     private void openExactAlarmSettingsIfNeeded(Context ctx) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             AlarmManager am = (AlarmManager) ctx.getSystemService(Context.ALARM_SERVICE);

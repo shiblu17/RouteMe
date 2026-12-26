@@ -1,4 +1,14 @@
-import type { AlarmItem, Habit, Locale, RouteStop, StudyMilestone, Task, ThemeMode } from './types';
+import type {
+  AlarmItem,
+  AuthUser,
+  ClockFormat,
+  Habit,
+  Locale,
+  RouteStop,
+  StudyMilestone,
+  Task,
+  ThemeMode,
+} from './types';
 
 const TASKS_STORAGE_KEY = 'routeme_tasks_v1';
 const HABITS_STORAGE_KEY = 'routeme_habits_v1';
@@ -8,6 +18,10 @@ const STUDY_STORAGE_KEY = 'routeme_study_v1';
 const SCRATCHPAD_STORAGE_KEY = 'routeme_scratchpad_v1';
 const THEME_STORAGE_KEY = 'routeme_theme_v1';
 const LOCALE_STORAGE_KEY = 'routeme_locale_v1';
+const CLOCK_FORMAT_KEY = 'routeme_clock_format_v1';
+const AUTH_TOKEN_KEY = 'routeme_auth_token_v1';
+const AUTH_USER_KEY = 'routeme_auth_user_v1';
+const ONBOARDING_DONE_KEY = 'routeme_onboarding_done_v1';
 
 export function getLocalDateKey(date: Date = new Date()): string {
   const year = date.getFullYear();
@@ -246,6 +260,75 @@ export function loadLocale(): Locale {
 export function saveLocale(locale: Locale): void {
   try {
     localStorage.setItem(LOCALE_STORAGE_KEY, locale);
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+export function loadClockFormat(): ClockFormat {
+  try {
+    const saved = localStorage.getItem(CLOCK_FORMAT_KEY);
+    return saved === '24h' ? '24h' : '12h';
+  } catch {
+    return '12h';
+  }
+}
+
+export function saveClockFormat(format: ClockFormat): void {
+  try {
+    localStorage.setItem(CLOCK_FORMAT_KEY, format);
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+export function loadAuthToken(): string | null {
+  try {
+    return localStorage.getItem(AUTH_TOKEN_KEY);
+  } catch {
+    return null;
+  }
+}
+
+export function saveAuthToken(token: string | null): void {
+  try {
+    if (token) localStorage.setItem(AUTH_TOKEN_KEY, token);
+    else localStorage.removeItem(AUTH_TOKEN_KEY);
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+export function loadAuthUser(): AuthUser | null {
+  try {
+    const raw = localStorage.getItem(AUTH_USER_KEY);
+    return raw ? (JSON.parse(raw) as AuthUser) : null;
+  } catch {
+    return null;
+  }
+}
+
+export function saveAuthUser(user: AuthUser | null): void {
+  try {
+    if (user) localStorage.setItem(AUTH_USER_KEY, JSON.stringify(user));
+    else localStorage.removeItem(AUTH_USER_KEY);
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+export function loadOnboardingDone(): boolean {
+  try {
+    return localStorage.getItem(ONBOARDING_DONE_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+export function saveOnboardingDone(done: boolean): void {
+  try {
+    if (done) localStorage.setItem(ONBOARDING_DONE_KEY, '1');
+    else localStorage.removeItem(ONBOARDING_DONE_KEY);
   } catch {
     // Ignore storage errors
   }

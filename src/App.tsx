@@ -15,6 +15,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { AccountModal, type SyncStatus } from './components/AccountModal';
 import {
   AlarmRingingModal,
   createAlarmChallenge,
@@ -24,11 +25,13 @@ import { AlarmTab } from './components/AlarmTab';
 import { FocusAndNotes } from './components/FocusAndNotes';
 import { HabitTracker } from './components/HabitTracker';
 import { Header } from './components/Header';
+import { PermissionOnboarding } from './components/PermissionOnboarding';
 import { ProgressTab } from './components/ProgressTab';
 import { QuickAddForm } from './components/QuickAddForm';
 import { RoutePlanner } from './components/RoutePlanner';
 import { StudyTab } from './components/StudyTab';
 import { TaskCard } from './components/TaskCard';
+import { loginApi, logoutApi, pullSyncApi, pushSyncApi, signupApi } from './api';
 import { CATEGORIES, TIME_BLOCKS } from './constants';
 import { CATEGORY_LABELS, TAB_LABELS, TIME_BLOCK_LABELS, pickText } from './i18n';
 import {
@@ -44,16 +47,24 @@ import {
   getLocalDateKey,
   getYesterdayDateKey,
   loadAlarms,
+  loadAuthToken,
+  loadAuthUser,
+  loadClockFormat,
   loadHabits,
   loadLocale,
+  loadOnboardingDone,
   loadRouteStops,
   loadScratchpad,
   loadStudyMilestones,
   loadTasks,
   loadTheme,
   saveAlarms,
+  saveAuthToken,
+  saveAuthUser,
+  saveClockFormat,
   saveHabits,
   saveLocale,
+  saveOnboardingDone,
   saveRouteStops,
   saveScratchpad,
   saveStudyMilestones,
@@ -63,11 +74,14 @@ import {
 import type {
   ActiveTab,
   AlarmItem,
+  AuthUser,
   Category,
+  ClockFormat,
   Habit,
   Locale,
   RouteStop,
   StudyMilestone,
+  SyncData,
   Task,
   ThemeMode,
   TimeBlock,
@@ -101,6 +115,18 @@ export function App() {
   const [scratchpad, setScratchpad] = useState<string>(loadScratchpad);
   const [theme, setTheme] = useState<ThemeMode>(loadTheme);
   const [locale, setLocale] = useState<Locale>(loadLocale);
+  const [clockFormat, setClockFormat] = useState<ClockFormat>(loadClockFormat);
+
+  // Account & Cloud Sync state
+  const [authToken, setAuthToken] = useState<string | null>(loadAuthToken);
+  const [authUser, setAuthUser] = useState<AuthUser | null>(loadAuthUser);
+  const [syncStatus, setSyncStatus] = useState<SyncStatus>('idle');
+  const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
+  const [showAccountModal, setShowAccountModal] = useState(false);
+  const [showOnboarding, setShowOnboarding] = useState(
+    () => isNativeAlarmSupported() && !loadOnboardingDone(),
+  );
+  const skipNextPushRef = useRef(false);
 
   const [selectedTimeBlock, setSelectedTimeBlock] = useState<TimeBlock | 'all'>('all');
   const [selectedCategory, setSelectedCategory] = useState<Category | 'all'>('all');
@@ -298,6 +324,130 @@ export function App() {
     saveLocale(locale);
     document.documentElement.lang = locale;
   }, [locale]);
+  useEffect(() => saveClockFormat(clockFormat), [clockFormat]);
+
+  const applySyncData = useCallback((data: SyncData) => {
+    skipNextPushRef.current = true;
+    if (Array.isArray(data.tasks)) setTasks(data.tasks);
+    if (Array.isArray(data.habits)) setHabits(data.habits);
+    if (Array.isArray(data.routeStops)) setRouteStops(data.routeStops);
+    if (Array.isArray(data.alarms)) setAlarms(data.alarms);
+    if (Array.isArray(data.milestones)) setMilestones(data.milestones);
+    if (typeof data.scratchpad === 'string') setScratchpad(data.scratchpad);
+    if (data.theme === 'dark' || data.theme === 'light') setTheme(data.theme);
+    if (data.locale === 'bn' || data.locale === 'en') setLocale(data.locale);
+    if (data.clockFormat === '12h' || data.clockFormat === '24h') setClockFormat(data.clockFormat);
+  }, []);
+
+  const currentSyncData = useMemo<SyncData>(
+    () => ({
+      tasks,
+      habits,
+      routeStops,
+      alarms,
+      milestones,
+      scratchpad,
+      theme,
+      locale,
+      clockFormat,
+    }),
+    [tasks, habits, routeStops, alarms, milestones, scratchpad, theme, locale, clockFormat],
+  );
+
+  // Initial pull when user already has a saved session token
+  useEffect(() => {
+    if (!authToken) return;
+    let cancelled = false;
+    setSyncStatus('syncing');
+    pullSyncApi(authToken)
+      .then((res) => {
+        if (cancelled) return;
+        if (res.data) {
+          applySyncData(res.data);
+          setLastSyncedAt(res.updatedAt);
+        }
+        setSyncStatus('synced');
+      })
+      .catch(() => {
+        if (!cancelled) setSyncStatus('error');
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [authToken, applySyncData]);
+
+  // Debounced background push when signed in and data changes
+  useEffect(() => {
+    if (!authToken) return;
+    if (skipNextPushRef.current) {
+      skipNextPushRef.current = false;
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      setSyncStatus('syncing');
+      pushSyncApi(authToken, currentSyncData)
+        .then((res) => {
+          setLastSyncedAt(res.updatedAt);
+          setSyncStatus('synced');
+        })
+        .catch(() => {
+          setSyncStatus('error');
+        });
+    }, 1400);
+    return () => window.clearTimeout(timer);
+  }, [authToken, currentSyncData]);
+
+  const handleLogin = async (email: string, password: string) => {
+    const res = await loginApi(email, password);
+    saveAuthToken(res.token);
+    saveAuthUser(res.user);
+    setAuthToken(res.token);
+    setAuthUser(res.user);
+    showToast(pickText(locale, `স্বাগতম, ${res.user.name}!`, `Welcome back, ${res.user.name}!`));
+  };
+
+  const handleSignup = async (name: string, email: string, password: string) => {
+    const res = await signupApi(name, email, password);
+    saveAuthToken(res.token);
+    saveAuthUser(res.user);
+    setAuthToken(res.token);
+    setAuthUser(res.user);
+    // Push current local data to initialize the new user's cloud account
+    pushSyncApi(res.token, currentSyncData)
+      .then((s) => {
+        setLastSyncedAt(s.updatedAt);
+        setSyncStatus('synced');
+      })
+      .catch(() => {});
+    showToast(pickText(locale, 'অ্যাকাউন্ট তৈরি হয়েছে!', 'Account created!'));
+  };
+
+  const handleLogout = async () => {
+    if (authToken) {
+      await logoutApi(authToken).catch(() => {});
+    }
+    saveAuthToken(null);
+    saveAuthUser(null);
+    setAuthToken(null);
+    setAuthUser(null);
+    setSyncStatus('idle');
+    setLastSyncedAt(null);
+    setShowAccountModal(false);
+    showToast(pickText(locale, 'সাইন আউট হয়েছে', 'Signed out'));
+  };
+
+  const handleSyncNow = async () => {
+    if (!authToken) return;
+    setSyncStatus('syncing');
+    try {
+      const res = await pushSyncApi(authToken, currentSyncData);
+      setLastSyncedAt(res.updatedAt);
+      setSyncStatus('synced');
+      showToast(pickText(locale, 'ক্লাউডে সিঙ্ক সম্পন্ন', 'Synced to cloud'));
+    } catch {
+      setSyncStatus('error');
+    }
+  };
 
   const topPriorityTasks = useMemo(() => tasks.filter((t) => t.isTopPriority), [tasks]);
   const completedCount = useMemo(() => tasks.filter((t) => t.completed).length, [tasks]);
@@ -521,10 +671,14 @@ export function App() {
         <Header
           totalTasks={tasks.length}
           completedTasks={completedCount}
+          alarms={alarms}
           theme={theme}
           locale={locale}
+          clockFormat={clockFormat}
+          user={authUser}
           onToggleTheme={() => setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'))}
           onToggleLocale={() => setLocale((prev) => (prev === 'bn' ? 'en' : 'bn'))}
+          onOpenAccount={() => setShowAccountModal(true)}
         />
 
         {/* Editorial underline navigation (tablet/desktop) */}
@@ -845,6 +999,35 @@ export function App() {
           RouteMe • {pickText(locale, 'পথ ও পরিকল্পনা', 'Daily Field Journal')}
         </p>
       </div>
+
+      {/* First-Launch Native Android Permission Onboarding */}
+      {showOnboarding && (
+        <PermissionOnboarding
+          locale={locale}
+          onComplete={() => {
+            saveOnboardingDone(true);
+            setShowOnboarding(false);
+          }}
+        />
+      )}
+
+      {/* Account, Sync & Preferences Modal */}
+      {showAccountModal && (
+        <AccountModal
+          user={authUser}
+          locale={locale}
+          clockFormat={clockFormat}
+          syncStatus={syncStatus}
+          lastSyncedAt={lastSyncedAt}
+          onClose={() => setShowAccountModal(false)}
+          onLogin={handleLogin}
+          onSignup={handleSignup}
+          onLogout={handleLogout}
+          onSyncNow={handleSyncNow}
+          onChangeClockFormat={setClockFormat}
+          onOpenPermissions={() => setShowOnboarding(true)}
+        />
+      )}
 
       {/* Global No-Snooze Alarm Challenge Modal */}
       {ringingAlarm && activeChallenge && (

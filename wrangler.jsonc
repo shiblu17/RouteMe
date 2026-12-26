@@ -1,9 +1,19 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "routeme",
+  "main": "worker/index.js",
   "compatibility_date": "2026-12-26",
   "assets": {
     "directory": "./dist",
-    "not_found_handling": "single-page-application"
-  }
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*"]
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "routeme-db",
+      "database_id": "5a0f7c57-1190-443e-94ce-9510ba498510"
+    }
+  ]
 }

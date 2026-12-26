@@ -1,0 +1,324 @@
+import {
+  Clock,
+  Cloud,
+  CloudOff,
+  LogOut,
+  RefreshCw,
+  ShieldCheck,
+  User,
+  X,
+} from 'lucide-react';
+import { useState, type FormEvent } from 'react';
+import { pickText } from '../i18n';
+import { isNativeAlarmSupported } from '../nativeAlarm';
+import type { AuthUser, ClockFormat, Locale } from '../types';
+
+export type SyncStatus = 'idle' | 'syncing' | 'synced' | 'error';
+
+interface AccountModalProps {
+  user: AuthUser | null;
+  locale: Locale;
+  clockFormat: ClockFormat;
+  syncStatus: SyncStatus;
+  lastSyncedAt: string | null;
+  onClose: () => void;
+  onLogin: (email: string, password: string) => Promise<void>;
+  onSignup: (name: string, email: string, password: string) => Promise<void>;
+  onLogout: () => Promise<void>;
+  onSyncNow: () => Promise<void>;
+  onChangeClockFormat: (format: ClockFormat) => void;
+  onOpenPermissions: () => void;
+}
+
+export function AccountModal({
+  user,
+  locale,
+  clockFormat,
+  syncStatus,
+  lastSyncedAt,
+  onClose,
+  onLogin,
+  onSignup,
+  onLogout,
+  onSyncNow,
+  onChangeClockFormat,
+  onOpenPermissions,
+}: AccountModalProps) {
+  const [mode, setMode] = useState<'login' | 'signup'>('login');
+  const [name, setName] = useState('');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [errorMsg, setErrorMsg] = useState('');
+
+  const handleSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    setErrorMsg('');
+    setBusy(true);
+    try {
+      if (mode === 'signup') {
+        await onSignup(name.trim(), email.trim(), password);
+      } else {
+        await onLogin(email.trim(), password);
+      }
+      setName('');
+      setEmail('');
+      setPassword('');
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Something went wrong.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="rm-backdrop-in fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm">
+      <div className="rm-card rm-modal-in w-full max-w-md space-y-4 rounded-2xl p-5 shadow-2xl sm:p-6">
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <User className="h-4 w-4" style={{ color: 'var(--rm-brand)' }} />
+            <h2 className="font-display text-lg font-bold">
+              {user
+                ? pickText(locale, 'আমার অ্যাকাউন্ট', 'My Account')
+                : pickText(locale, 'অ্যাকাউন্ট ও সিঙ্ক', 'Account & Sync')}
+            </h2>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close"
+            className="rm-btn-secondary rm-press rounded-lg p-1.5"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+
+        {user ? (
+          <div className="space-y-3">
+            <div
+              className="flex items-center gap-3 rounded-xl border p-3.5"
+              style={{
+                backgroundColor: 'var(--rm-paper)',
+                borderColor: 'var(--rm-line)',
+              }}
+            >
+              <div
+                className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-sm font-bold text-[#FFFDF9]"
+                style={{ backgroundColor: 'var(--rm-brand)' }}
+              >
+                {user.name.slice(0, 1).toUpperCase()}
+              </div>
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-sm font-bold">{user.name}</p>
+                <p className="truncate text-xs" style={{ color: 'var(--rm-muted)' }}>
+                  {user.email}
+                </p>
+              </div>
+            </div>
+
+            <div
+              className="flex items-center justify-between gap-2 rounded-xl border p-3 text-xs"
+              style={{
+                backgroundColor: syncStatus === 'error' ? 'var(--rm-brand-soft)' : 'var(--rm-pine-soft)',
+                borderColor:
+                  syncStatus === 'error'
+                    ? 'color-mix(in srgb, var(--rm-brand) 30%, transparent)'
+                    : 'color-mix(in srgb, var(--rm-pine) 30%, transparent)',
+                color: syncStatus === 'error' ? 'var(--rm-brand)' : 'var(--rm-pine)',
+              }}
+            >
+              <div className="flex items-center gap-2 font-semibold">
+                {syncStatus === 'error' ? (
+                  <CloudOff className="h-4 w-4" />
+                ) : (
+                  <Cloud className="h-4 w-4" />
+                )}
+                <span>
+                  {syncStatus === 'syncing'
+                    ? pickText(locale, 'সিঙ্ক হচ্ছে...', 'Syncing...')
+                    : syncStatus === 'error'
+                      ? pickText(locale, 'সিঙ্ক ব্যর্থ (অফলাইন)', 'Sync failed (offline)')
+                      : pickText(locale, 'ক্লাউডে সিঙ্ক আছে', 'Synced to cloud')}
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={onSyncNow}
+                disabled={syncStatus === 'syncing'}
+                className="rm-press inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-bold"
+                style={{ backgroundColor: 'rgba(0,0,0,0.08)' }}
+              >
+                <RefreshCw className={`h-3 w-3 ${syncStatus === 'syncing' ? 'animate-spin' : ''}`} />
+                {pickText(locale, 'সিঙ্ক', 'Sync')}
+              </button>
+            </div>
+            {lastSyncedAt && (
+              <p className="text-center text-[11px]" style={{ color: 'var(--rm-muted)' }}>
+                {pickText(locale, 'সর্বশেষ সিঙ্ক:', 'Last synced:')}{' '}
+                {new Date(lastSyncedAt).toLocaleTimeString([], {
+                  hour: '2-digit',
+                  minute: '2-digit',
+                })}
+              </p>
+            )}
+          </div>
+        ) : (
+          <div className="space-y-3">
+            <div
+              className="grid grid-cols-2 gap-1 rounded-xl p-1"
+              style={{ backgroundColor: 'var(--rm-surface)' }}
+            >
+              <button
+                type="button"
+                onClick={() => {
+                  setMode('login');
+                  setErrorMsg('');
+                }}
+                className="rounded-lg py-1.5 text-xs font-semibold transition"
+                style={
+                  mode === 'login'
+                    ? { backgroundColor: 'var(--rm-card)', color: 'var(--rm-ink)' }
+                    : { color: 'var(--rm-muted)' }
+                }
+              >
+                {pickText(locale, 'লগইন', 'Log In')}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setMode('signup');
+                  setErrorMsg('');
+                }}
+                className="rounded-lg py-1.5 text-xs font-semibold transition"
+                style={
+                  mode === 'signup'
+                    ? { backgroundColor: 'var(--rm-card)', color: 'var(--rm-ink)' }
+                    : { color: 'var(--rm-muted)' }
+                }
+              >
+                {pickText(locale, 'নতুন অ্যাকাউন্ট', 'Sign Up')}
+              </button>
+            </div>
+
+            <form onSubmit={handleSubmit} className="space-y-2.5">
+              {mode === 'signup' && (
+                <input
+                  type="text"
+                  required
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  placeholder={pickText(locale, 'আপনার নাম', 'Your name')}
+                  className="rm-input w-full rounded-xl px-3.5 py-2.5 text-sm"
+                />
+              )}
+              <input
+                type="email"
+                required
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                placeholder={pickText(locale, 'ইমেইল ঠিকানা', 'Email address')}
+                className="rm-input w-full rounded-xl px-3.5 py-2.5 text-sm"
+              />
+              <input
+                type="password"
+                required
+                minLength={6}
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder={pickText(locale, 'পাসওয়ার্ড (কমপক্ষে ৬ অক্ষর)', 'Password (min 6 chars)')}
+                className="rm-input w-full rounded-xl px-3.5 py-2.5 text-sm"
+              />
+              {errorMsg && (
+                <p className="text-xs font-semibold" style={{ color: 'var(--rm-brand)' }}>
+                  {errorMsg}
+                </p>
+              )}
+              <button
+                type="submit"
+                disabled={busy}
+                className="rm-btn-primary w-full rounded-xl py-2.5 text-sm font-bold disabled:opacity-50"
+              >
+                {busy
+                  ? pickText(locale, 'অপেক্ষা করুন...', 'Please wait...')
+                  : mode === 'signup'
+                    ? pickText(locale, 'অ্যাকাউন্ট তৈরি করুন', 'Create Account')
+                    : pickText(locale, 'লগইন করুন', 'Log In')}
+              </button>
+            </form>
+
+            <p className="text-center text-[11px]" style={{ color: 'var(--rm-muted)' }}>
+              {pickText(
+                locale,
+                'লগইন করলে Android অ্যাপ ও ওয়েবসাইটে আপনার সব ডেটা একসাথে সিঙ্ক থাকবে।',
+                'Sign in to sync your tasks, habits, alarms & progress across phone and web.',
+              )}
+            </p>
+          </div>
+        )}
+
+        {/* Preferences section */}
+        <div
+          className="space-y-2.5 border-t pt-3.5"
+          style={{ borderColor: 'var(--rm-line)' }}
+        >
+          <div className="flex items-center justify-between text-xs">
+            <span className="flex items-center gap-1.5 font-semibold">
+              <Clock className="h-3.5 w-3.5" style={{ color: 'var(--rm-ochre)' }} />
+              {pickText(locale, 'ঘড়ির ফরম্যাট', 'Clock Format')}
+            </span>
+            <div
+              className="flex gap-1 rounded-lg p-0.5"
+              style={{ backgroundColor: 'var(--rm-surface)' }}
+            >
+              {(['12h', '24h'] as ClockFormat[]).map((fmt) => (
+                <button
+                  key={fmt}
+                  type="button"
+                  onClick={() => onChangeClockFormat(fmt)}
+                  className="font-mono-num rounded-md px-2.5 py-1 text-[11px] font-bold transition"
+                  style={
+                    clockFormat === fmt
+                      ? { backgroundColor: 'var(--rm-ink)', color: 'var(--rm-paper)' }
+                      : { color: 'var(--rm-muted)' }
+                  }
+                >
+                  {fmt.toUpperCase()}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {isNativeAlarmSupported() && (
+            <button
+              type="button"
+              onClick={() => {
+                onClose();
+                onOpenPermissions();
+              }}
+              className="rm-btn-secondary rm-press flex w-full items-center justify-center gap-1.5 rounded-xl py-2 text-xs font-semibold"
+            >
+              <ShieldCheck className="h-3.5 w-3.5" style={{ color: 'var(--rm-pine)' }} />
+              {pickText(locale, 'অ্যালার্ম পারমিশন চেক করুন', 'Check Alarm Permissions')}
+            </button>
+          )}
+
+          {user && (
+            <button
+              type="button"
+              onClick={onLogout}
+              className="rm-press flex w-full items-center justify-center gap-1.5 rounded-xl border py-2 text-xs font-semibold"
+              style={{
+                backgroundColor: 'var(--rm-brand-soft)',
+                borderColor: 'color-mix(in srgb, var(--rm-brand) 30%, transparent)',
+                color: 'var(--rm-brand)',
+              }}
+            >
+              <LogOut className="h-3.5 w-3.5" />
+              {pickText(locale, 'সাইন আউট', 'Sign Out')}
+            </button>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}

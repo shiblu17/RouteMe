@@ -32,6 +32,7 @@ interface RouteMeAlarmNative {
   getActiveAlarm(): Promise<ActiveNativeAlarm>;
   getPermissionStatus(): Promise<AlarmPermissionStatus>;
   requestAlarmPermissions(): Promise<void>;
+  openBatterySettings(): Promise<void>;
   addListener(
     eventName: 'alarmTriggered',
     listenerFunc: (data: {
@@ -119,6 +120,15 @@ export async function requestNativeAlarmPermissions(): Promise<void> {
   if (!isNativeAlarmSupported()) return;
   try {
     await NativePlugin.requestAlarmPermissions();
+  } catch {
+    // Ignore
+  }
+}
+
+export async function openNativeBatterySettings(): Promise<void> {
+  if (!isNativeAlarmSupported()) return;
+  try {
+    await NativePlugin.openBatterySettings();
   } catch {
     // Ignore
   }
