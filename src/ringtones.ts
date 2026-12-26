@@ -7,6 +7,11 @@ export interface RingtoneMeta {
 }
 
 export const RINGTONES: RingtoneMeta[] = [
+  { id: 'airhorn', bn: 'এয়ার হর্ন ব্লাস্ট (খুব জোরে)', en: 'Air Horn Blast (Loud)' },
+  { id: 'emergency', bn: 'ইমারজেন্সি অ্যালার্ট (তীব্র)', en: 'Emergency Alert (Intense)' },
+  { id: 'tornado', bn: 'টর্নেডো সাইরেন (গভীর)', en: 'Tornado Siren (Heavy)' },
+  { id: 'klaxon', bn: 'সাবমেরিন ক্ল্যাক্সন', en: 'Submarine Klaxon' },
+  { id: 'heavy_alarm', bn: 'এক্সট্রিম পাওয়ার বীপ', en: 'Extreme Power Beep' },
   { id: 'classic', bn: 'ক্লাসিক বীপ', en: 'Classic Beep' },
   { id: 'siren', bn: 'সাইরেন পালস', en: 'Siren Pulse' },
   { id: 'radar', bn: 'ডিজিটাল রাডার', en: 'Digital Radar' },
@@ -48,6 +53,69 @@ export function triggerRingtoneBurst(ctx: AudioContext, ringtone: AlarmRingtone 
   }
 
   switch (ringtone) {
+    case 'airhorn': {
+      const freqs = [293.66, 369.99, 440.0, 587.33];
+      [0.0, 0.68].forEach((offset, idx) => {
+        const dur = idx === 0 ? 0.52 : 0.65;
+        freqs.forEach((f) => {
+          playTone(ctx, f, offset, dur, 'sawtooth', 0.085);
+          playTone(ctx, f * 1.01, offset, dur, 'sawtooth', 0.055);
+        });
+      });
+      break;
+    }
+    case 'emergency': {
+      [0.0, 0.8].forEach((offset) => {
+        playTone(ctx, 853, offset, 0.64, 'sine', 0.16);
+        playTone(ctx, 960, offset, 0.64, 'sine', 0.16);
+        playTone(ctx, 1706, offset, 0.64, 'triangle', 0.07);
+      });
+      break;
+    }
+    case 'tornado': {
+      const t = ctx.currentTime;
+      [1, 1.5].forEach((mult, idx) => {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'sawtooth';
+        osc.frequency.setValueAtTime(340 * mult, t);
+        osc.frequency.linearRampToValueAtTime(760 * mult, t + 1.15);
+        osc.frequency.linearRampToValueAtTime(340 * mult, t + 2.3);
+        gain.gain.setValueAtTime(idx === 0 ? 0.14 : 0.08, t);
+        gain.gain.exponentialRampToValueAtTime(0.001, t + 2.35);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(t);
+        osc.stop(t + 2.38);
+      });
+      break;
+    }
+    case 'klaxon': {
+      [0.0, 0.9].forEach((offset) => {
+        const t = ctx.currentTime + offset;
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'square';
+        osc.frequency.setValueAtTime(260, t);
+        osc.frequency.linearRampToValueAtTime(780, t + 0.32);
+        osc.frequency.linearRampToValueAtTime(300, t + 0.72);
+        gain.gain.setValueAtTime(0.14, t);
+        gain.gain.exponentialRampToValueAtTime(0.001, t + 0.74);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(t);
+        osc.stop(t + 0.76);
+      });
+      break;
+    }
+    case 'heavy_alarm': {
+      for (let i = 0; i < 6; i++) {
+        const f = i % 2 === 0 ? 1320 : 1760;
+        playTone(ctx, f, i * 0.2, 0.1, 'square', 0.19);
+        playTone(ctx, f * 0.5, i * 0.2, 0.1, 'sawtooth', 0.1);
+      }
+      break;
+    }
     case 'siren': {
       const osc = ctx.createOscillator();
       const gain = ctx.createGain();
@@ -99,7 +167,7 @@ export function previewRingtone(ringtone: AlarmRingtone): void {
     triggerRingtoneBurst(ctx, ringtone);
     window.setTimeout(() => {
       ctx.close().catch(() => {});
-    }, 1600);
+    }, ringtone === 'tornado' ? 2500 : 1950);
   } catch {
     // Ignore autoplay errors
   }

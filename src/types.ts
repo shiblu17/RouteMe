@@ -35,7 +35,18 @@ export interface RouteStop {
 
 export type AlarmChallengeType = 'math' | 'quiz' | 'riddle';
 
-export type AlarmRingtone = 'classic' | 'siren' | 'radar' | 'chime' | 'bell' | 'system';
+export type AlarmRingtone =
+  | 'airhorn'
+  | 'emergency'
+  | 'tornado'
+  | 'klaxon'
+  | 'heavy_alarm'
+  | 'classic'
+  | 'siren'
+  | 'radar'
+  | 'chime'
+  | 'bell'
+  | 'system';
 
 export interface AlarmItem {
   id: string;

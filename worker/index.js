@@ -109,13 +109,13 @@ export default {
         // App version metadata for daily in-app update checker
         if (url.pathname === '/api/app-version' && request.method === 'GET') {
           return json({
-            versionCode: 3,
-            versionName: '1.2',
+            versionCode: 4,
+            versionName: '1.3',
             downloadUrl:
               'https://github.com/shiblu17/RouteMe/releases/latest/download/RouteMe.apk',
             notes: {
-              bn: 'প্রতিদিন অটো আপডেট চেকার ও নতুন আপডেট ব্যানার যুক্ত করা হয়েছে।',
-              en: 'Added daily automatic update checker and in-app update banner.',
+              bn: '৫টি নতুন পাওয়ারফুল অ্যালার্ম সাউন্ড যোগ করা হয়েছে (Air Horn, Emergency Alert, Tornado Siren, Klaxon, Extreme Beep)।',
+              en: 'Added 5 new powerful alarm sounds (Air Horn, Emergency Alert, Tornado Siren, Klaxon, Extreme Beep).',
             },
             updatedAt: '2026-12-27',
           });
