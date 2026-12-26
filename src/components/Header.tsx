@@ -123,9 +123,12 @@ export function Header({
   }, []);
 
   const greeting = getGreeting(now.getHours(), locale);
-  const dayNum = String(now.getDate()).padStart(2, '0');
-  const monthShort = new Intl.DateTimeFormat('en-US', { month: 'short' }).format(now).toUpperCase();
-  const weekday = new Intl.DateTimeFormat('en-US', { weekday: 'short' }).format(now);
+  const fullDateLabel = new Intl.DateTimeFormat(locale === 'en' ? 'en-US' : 'bn-BD', {
+    weekday: 'long',
+    year: 'numeric',
+    month: 'long',
+    day: 'numeric',
+  }).format(now);
   const clock = formatClock(now, clockFormat);
 
   const nextAlarm = useMemo(
@@ -161,7 +164,7 @@ export function Header({
               </span>
             </div>
             <p className="truncate text-xs sm:text-sm" style={{ color: 'var(--rm-muted)' }}>
-              {greeting} <span className="opacity-45">•</span> {weekday}, {monthShort} {dayNum}
+              {greeting} <span className="opacity-45">•</span> {fullDateLabel}
             </p>
           </div>
         </div>

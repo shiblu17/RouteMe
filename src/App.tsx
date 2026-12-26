@@ -33,6 +33,7 @@ import { RoutePlanner } from './components/RoutePlanner';
 import { StudyTab } from './components/StudyTab';
 import { TaskCard } from './components/TaskCard';
 import { UpdateBanner } from './components/UpdateBanner';
+import { DateNavBar } from './components/DateNavBar';
 import {
   loginApi,
   logoutApi,
@@ -175,6 +176,8 @@ export function App() {
   const [selectedCategory, setSelectedCategory] = useState<Category | 'all'>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [hideCompleted, setHideCompleted] = useState(false);
+  const [selectedDate, setSelectedDate] = useState<string>(() => getLocalDateKey());
+  const lastRealDateRef = useRef<string>(getLocalDateKey());
 
   const [toast, setToast] = useState<ToastState | null>(null);
   const toastTimerRef = useRef<number | null>(null);
@@ -328,6 +331,13 @@ export function App() {
       const currentTime = `${hh}:${mm}`;
       const todayKey = getLocalDateKey(now);
       const todayDow = now.getDay();
+
+      // Automatic midnight day rollover
+      if (todayKey !== lastRealDateRef.current) {
+        const prevReal = lastRealDateRef.current;
+        lastRealDateRef.current = todayKey;
+        setSelectedDate((curr) => (curr === prevReal ? todayKey : curr));
+      }
 
       if (wakeCheckPending && now.getTime() >= wakeCheckPending.dueAt && !wakeCheckDue) {
         setWakeCheckDue(true);
@@ -664,12 +674,44 @@ export function App() {
     }
   };
 
-  const topPriorityTasks = useMemo(() => tasks.filter((t) => t.isTopPriority), [tasks]);
-  const completedCount = useMemo(() => tasks.filter((t) => t.completed).length, [tasks]);
+  const getTaskDate = (t: Task) => t.dueDate || t.createdAt.slice(0, 10);
+  const getStopDate = (s: RouteStop) => s.date || getLocalDateKey();
+
+  const todayRealKey = getLocalDateKey();
+
+  const tasksForSelectedDate = useMemo(() => {
+    return tasks.filter((t) => {
+      if (t.recurrence && t.recurrence !== 'none') return true;
+      return getTaskDate(t) === selectedDate;
+    });
+  }, [tasks, selectedDate]);
+
+  const carryOverTasks = useMemo(() => {
+    if (selectedDate !== todayRealKey) return [];
+    return tasks.filter(
+      (t) =>
+        !t.completed &&
+        (!t.recurrence || t.recurrence === 'none') &&
+        getTaskDate(t) < todayRealKey,
+    );
+  }, [tasks, selectedDate, todayRealKey]);
+
+  const stopsForSelectedDate = useMemo(() => {
+    return routeStops.filter((s) => getStopDate(s) === selectedDate);
+  }, [routeStops, selectedDate]);
+
+  const topPriorityTasks = useMemo(
+    () => tasksForSelectedDate.filter((t) => t.isTopPriority),
+    [tasksForSelectedDate],
+  );
+  const completedCount = useMemo(
+    () => tasksForSelectedDate.filter((t) => t.completed).length,
+    [tasksForSelectedDate],
+  );
 
   const filteredTasks = useMemo(() => {
     const query = searchQuery.trim().toLowerCase();
-    return tasks
+    return tasksForSelectedDate
       .filter((t) => {
         if (selectedTimeBlock !== 'all' && t.timeBlock !== selectedTimeBlock) return false;
         if (selectedCategory !== 'all' && t.category !== selectedCategory) return false;
@@ -684,14 +726,35 @@ export function App() {
         if (a.completed !== b.completed) return a.completed ? 1 : -1;
         return PRIORITY_WEIGHT[a.priority] - PRIORITY_WEIGHT[b.priority];
       });
-  }, [tasks, selectedTimeBlock, selectedCategory, hideCompleted, searchQuery]);
+  }, [tasksForSelectedDate, selectedTimeBlock, selectedCategory, hideCompleted, searchQuery]);
+
+  const handleCarryOverToToday = () => {
+    setTasks((prev) =>
+      prev.map((t) =>
+        !t.completed &&
+        (!t.recurrence || t.recurrence === 'none') &&
+        getTaskDate(t) < todayRealKey
+          ? { ...t, dueDate: todayRealKey }
+          : t,
+      ),
+    );
+    showToast(
+      pickText(locale, 'আগের বাকি কাজ আজকের তালিকায় আনা হয়েছে', 'Pending tasks moved to today'),
+    );
+  };
 
   const makeId = () =>
     crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`;
 
   const handleAddTask = (input: Omit<Task, 'id' | 'completed' | 'createdAt'>) => {
     setTasks((prev) => [
-      { ...input, id: makeId(), completed: false, createdAt: new Date().toISOString() },
+      {
+        ...input,
+        id: makeId(),
+        completed: false,
+        dueDate: input.dueDate || selectedDate,
+        createdAt: new Date().toISOString(),
+      },
       ...prev,
     ]);
     showToast(pickText(locale, 'নতুন কাজ যোগ হয়েছে', 'Task added'));
@@ -802,17 +865,22 @@ export function App() {
     setHabits((prev) =>
       prev.map((h) => {
         if (h.id !== id) return h;
+        const history = new Set(h.completedDates ?? (h.lastCompletedDate ? [h.lastCompletedDate] : []));
         if (h.lastCompletedDate === todayKey) {
+          history.delete(todayKey);
           return {
             ...h,
             streak: Math.max(0, h.streak - 1),
             lastCompletedDate: h.streak > 1 ? yesterdayKey : null,
+            completedDates: Array.from(history).sort(),
           };
         }
+        history.add(todayKey);
         return {
           ...h,
           streak: h.lastCompletedDate === yesterdayKey ? h.streak + 1 : 1,
           lastCompletedDate: todayKey,
+          completedDates: Array.from(history).sort(),
         };
       }),
     );
@@ -828,7 +896,10 @@ export function App() {
   };
 
   const handleAddStop = (input: Omit<RouteStop, 'id' | 'completed'>) => {
-    setRouteStops((prev) => [...prev, { ...input, id: makeId(), completed: false }]);
+    setRouteStops((prev) => [
+      ...prev,
+      { ...input, id: makeId(), date: input.date || selectedDate, completed: false },
+    ]);
     showToast(pickText(locale, 'নতুন রুট স্টপ যোগ হয়েছে', 'Route stop added'));
   };
 
@@ -1074,7 +1145,7 @@ export function App() {
     <div className="min-h-screen pb-24 sm:pb-10">
       <div className="mx-auto max-w-3xl space-y-5 px-4 py-5 sm:px-6 sm:py-8">
         <Header
-          totalTasks={tasks.length}
+          totalTasks={tasksForSelectedDate.length}
           completedTasks={completedCount}
           alarms={alarms}
           theme={theme}
@@ -1132,6 +1203,38 @@ export function App() {
         <main key={activeTab} className="rm-enter space-y-5">
           {activeTab === 'tasks' && (
             <div className="space-y-5">
+              <DateNavBar
+                selectedDate={selectedDate}
+                locale={locale}
+                onChangeDate={setSelectedDate}
+              />
+
+              {carryOverTasks.length > 0 && (
+                <div
+                  className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border px-4 py-2.5 text-xs"
+                  style={{
+                    backgroundColor: 'var(--rm-ochre-soft)',
+                    borderColor: 'color-mix(in srgb, var(--rm-ochre) 35%, transparent)',
+                  }}
+                >
+                  <span className="font-medium" style={{ color: 'var(--rm-ochre)' }}>
+                    {pickText(
+                      locale,
+                      `আগের দিনের ${carryOverTasks.length}টি কাজ এখনো বাকি আছে`,
+                      `${carryOverTasks.length} incomplete task(s) from previous days`,
+                    )}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={handleCarryOverToToday}
+                    className="rm-press rounded-lg px-2.5 py-1 text-[11px] font-bold text-[#FFFDF9]"
+                    style={{ backgroundColor: 'var(--rm-ochre)' }}
+                  >
+                    {pickText(locale, 'আজে নিয়ে আসুন', 'Move to Today')}
+                  </button>
+                </div>
+              )}
+
               <QuickAddForm
                 locale={locale}
                 onAddTask={handleAddTask}
@@ -1377,19 +1480,32 @@ export function App() {
           )}
 
           {activeTab === 'route' && (
-            <RoutePlanner
-              stops={routeStops}
-              locale={locale}
-              onAddStop={handleAddStop}
-              onToggleStop={(id) =>
-                setRouteStops((prev) =>
-                  prev.map((s) => (s.id === id ? { ...s, completed: !s.completed } : s)),
-                )
-              }
-              onMoveStop={handleMoveStop}
-              onDeleteStop={handleDeleteStop}
-              onResetStops={() => setRouteStops((prev) => prev.map((s) => ({ ...s, completed: false })))}
-            />
+            <div className="space-y-4">
+              <DateNavBar
+                selectedDate={selectedDate}
+                locale={locale}
+                onChangeDate={setSelectedDate}
+              />
+              <RoutePlanner
+                stops={stopsForSelectedDate}
+                locale={locale}
+                onAddStop={handleAddStop}
+                onToggleStop={(id) =>
+                  setRouteStops((prev) =>
+                    prev.map((s) => (s.id === id ? { ...s, completed: !s.completed } : s)),
+                  )
+                }
+                onMoveStop={handleMoveStop}
+                onDeleteStop={handleDeleteStop}
+                onResetStops={() =>
+                  setRouteStops((prev) =>
+                    prev.map((s) =>
+                      getStopDate(s) === selectedDate ? { ...s, completed: false } : s,
+                    ),
+                  )
+                }
+              />
+            </div>
           )}
 
           {activeTab === 'focus' && (
@@ -1406,19 +1522,27 @@ export function App() {
           )}
 
           {activeTab === 'progress' && (
-            <ProgressTab
-              locale={locale}
-              tasks={tasks}
-              habits={habits}
-              routeStops={routeStops}
-              alarms={alarms}
-              milestones={milestones}
-              focusSessions={focusSessions}
-              focusDailyGoalMin={focusDailyGoalMin}
-              reflections={reflections}
-              onChangeFocusGoal={setFocusDailyGoalMin}
-              onSaveReflection={handleSaveReflection}
-            />
+            <div className="space-y-4">
+              <DateNavBar
+                selectedDate={selectedDate}
+                locale={locale}
+                onChangeDate={setSelectedDate}
+              />
+              <ProgressTab
+                locale={locale}
+                selectedDate={selectedDate}
+                tasks={tasks}
+                habits={habits}
+                routeStops={routeStops}
+                alarms={alarms}
+                milestones={milestones}
+                focusSessions={focusSessions}
+                focusDailyGoalMin={focusDailyGoalMin}
+                reflections={reflections}
+                onChangeFocusGoal={setFocusDailyGoalMin}
+                onSaveReflection={handleSaveReflection}
+              />
+            </div>
           )}
         </main>
 

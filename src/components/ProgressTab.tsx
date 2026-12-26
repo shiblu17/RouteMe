@@ -23,6 +23,7 @@ import type {
 
 interface ProgressTabProps {
   locale: Locale;
+  selectedDate: string;
   tasks: Task[];
   habits: Habit[];
   routeStops: RouteStop[];
@@ -37,6 +38,7 @@ interface ProgressTabProps {
 
 export function ProgressTab({
   locale,
+  selectedDate,
   tasks,
   habits,
   routeStops,
@@ -48,8 +50,23 @@ export function ProgressTab({
   onChangeFocusGoal,
   onSaveReflection,
 }: ProgressTabProps) {
-  const todayKey = getLocalDateKey();
+  const todayKey = selectedDate;
+  const realTodayKey = getLocalDateKey();
   const yesterdayKey = getYesterdayDateKey();
+
+  const isHabitDoneOn = (h: Habit, dateKey: string) => {
+    if (h.completedDates && h.completedDates.length > 0) {
+      return h.completedDates.includes(dateKey);
+    }
+    return h.lastCompletedDate === dateKey;
+  };
+
+  const dayTasks = tasks.filter((t) => {
+    if (t.recurrence && t.recurrence !== 'none') return true;
+    return (t.dueDate || t.createdAt.slice(0, 10)) === todayKey;
+  });
+
+  const dayStops = routeStops.filter((s) => (s.date || realTodayKey) === todayKey);
 
   const todayFocusMin = focusSessions
     .filter((s) => s.date === todayKey)
@@ -58,7 +75,8 @@ export function ProgressTab({
     focusDailyGoalMin === 0 ? 0 : Math.min(100, Math.round((todayFocusMin / focusDailyGoalMin) * 100));
 
   const last7Days = Array.from({ length: 7 }, (_, i) => {
-    const d = new Date();
+    const [sy, sm, sd] = todayKey.split('-').map(Number);
+    const d = new Date(sy, (sm || 1) - 1, sd || 1);
     d.setDate(d.getDate() - (6 - i));
     const key = getLocalDateKey(d);
     const label = new Intl.DateTimeFormat(locale === 'en' ? 'en-US' : 'bn-BD', {
@@ -67,25 +85,31 @@ export function ProgressTab({
     const mins = focusSessions
       .filter((s) => s.date === key)
       .reduce((sum, s) => sum + s.minutes, 0);
-    return { key, label, mins, today: i === 6 };
+    const dt = tasks.filter((t) => (t.dueDate || t.createdAt.slice(0, 10)) === key);
+    const dtPct = dt.length === 0 ? 0 : Math.round((dt.filter((t) => t.completed).length / dt.length) * 100);
+    const dhDone = habits.filter((h) => isHabitDoneOn(h, key)).length;
+    const dhPct = habits.length === 0 ? 0 : Math.round((dhDone / habits.length) * 100);
+    const focusPct = focusDailyGoalMin === 0 ? 0 : Math.min(100, Math.round((mins / focusDailyGoalMin) * 100));
+    const dayScore = Math.round((dtPct + dhPct + focusPct) / 3);
+    return { key, label, mins, score: dayScore, today: key === todayKey };
   });
   const maxDayMins = Math.max(focusDailyGoalMin, ...last7Days.map((d) => d.mins), 30);
   const weeklyFocusMin = last7Days.reduce((sum, d) => sum + d.mins, 0);
 
   const todayReflection = reflections[todayKey] ?? { wentWell: '', tomorrow: '', updatedAt: '' };
 
-  const tasksDone = tasks.filter((t) => t.completed).length;
-  const tasksPct = tasks.length === 0 ? 0 : Math.round((tasksDone / tasks.length) * 100);
+  const tasksDone = dayTasks.filter((t) => t.completed).length;
+  const tasksPct = dayTasks.length === 0 ? 0 : Math.round((tasksDone / dayTasks.length) * 100);
 
-  const habitsDoneToday = habits.filter((h) => h.lastCompletedDate === todayKey).length;
+  const habitsDoneToday = habits.filter((h) => isHabitDoneOn(h, todayKey)).length;
   const habitsPct = habits.length === 0 ? 0 : Math.round((habitsDoneToday / habits.length) * 100);
   const maxStreak = habits.reduce((max, h) => {
-    const active = h.lastCompletedDate === todayKey || h.lastCompletedDate === yesterdayKey ? h.streak : 0;
+    const active = h.lastCompletedDate === realTodayKey || h.lastCompletedDate === yesterdayKey ? h.streak : 0;
     return Math.max(max, active);
   }, 0);
 
-  const stopsDone = routeStops.filter((s) => s.completed).length;
-  const stopsPct = routeStops.length === 0 ? 0 : Math.round((stopsDone / routeStops.length) * 100);
+  const stopsDone = dayStops.filter((s) => s.completed).length;
+  const stopsPct = dayStops.length === 0 ? 0 : Math.round((stopsDone / dayStops.length) * 100);
 
   const studyDone = milestones.filter((m) => m.completed).length;
   const studyPct = milestones.length === 0 ? 0 : Math.round((studyDone / milestones.length) * 100);
@@ -100,8 +124,8 @@ export function ProgressTab({
 
   const cards = [
     {
-      label: pickText(locale, 'আজকের কাজ', 'Today’s Tasks'),
-      value: `${tasksDone} / ${tasks.length}`,
+      label: pickText(locale, 'কাজ', 'Tasks'),
+      value: `${tasksDone} / ${dayTasks.length}`,
       pct: tasksPct,
       icon: CheckSquare,
       color: 'var(--rm-brand)',
@@ -115,7 +139,7 @@ export function ProgressTab({
     },
     {
       label: pickText(locale, 'রুট স্টপ', 'Route Stops'),
-      value: `${stopsDone} / ${routeStops.length}`,
+      value: `${stopsDone} / ${dayStops.length}`,
       pct: stopsPct,
       icon: Navigation,
       color: 'var(--rm-ochre)',
@@ -353,37 +377,30 @@ export function ProgressTab({
         </div>
       </div>
 
-      {/* 7-Day Trend Bar Chart */}
+      {/* Real 7-Day Activity Trend Bar Chart */}
       <div className="rm-card rounded-2xl p-4 sm:p-5">
         <div className="mb-4 flex items-center justify-between">
           <h3 className="font-display text-sm font-bold">
-            {pickText(locale, 'সাপ্তাহিক অগ্রগতির ধারা', '7-Day Activity Trend')}
+            {pickText(locale, 'আসল ৭ দিনের অগ্রগতি', 'Real 7-Day Activity Trend')}
           </h3>
           <span className="font-mono-num text-[11px] font-medium" style={{ color: 'var(--rm-muted)' }}>
-            {pickText(locale, 'আজ:', 'Today:')} {overallScore}%
+            {todayKey}: {overallScore}%
           </span>
         </div>
         <div className="grid h-28 grid-cols-7 items-end gap-2">
-          {[
-            { label: locale === 'en' ? 'Mon' : 'সোম', pct: Math.max(18, Math.min(100, overallScore - 16)) },
-            { label: locale === 'en' ? 'Tue' : 'মঙ্গ', pct: Math.max(24, Math.min(100, overallScore - 4)) },
-            { label: locale === 'en' ? 'Wed' : 'বুধ', pct: Math.max(20, Math.min(100, overallScore - 12)) },
-            { label: locale === 'en' ? 'Thu' : 'বৃহ', pct: Math.max(30, Math.min(100, overallScore + 6)) },
-            { label: locale === 'en' ? 'Fri' : 'শুক্র', pct: Math.max(22, Math.min(100, overallScore - 8)) },
-            { label: locale === 'en' ? 'Sat' : 'শনি', pct: Math.max(26, Math.min(100, overallScore - 2)) },
-            { label: locale === 'en' ? 'Sun' : 'রবি', pct: overallScore, today: true },
-          ].map((bar) => (
-            <div key={bar.label} className="flex h-full flex-col items-center justify-end gap-1.5">
+          {last7Days.map((bar) => (
+            <div key={bar.key} className="flex h-full flex-col items-center justify-end gap-1.5">
               <div
                 className="relative flex w-full max-w-[30px] flex-1 items-end overflow-hidden rounded-lg"
                 style={{ backgroundColor: 'var(--rm-surface)' }}
+                title={`${bar.key}: ${bar.score}%`}
               >
                 <div
                   className="w-full rounded-lg transition-all duration-700 ease-out"
                   style={{
-                    height: `${Math.max(bar.pct, 6)}%`,
+                    height: `${bar.score > 0 ? Math.max(bar.score, 8) : 4}%`,
                     backgroundColor: bar.today ? 'var(--rm-brand)' : 'var(--rm-pine)',
-                    opacity: bar.today ? 1 : 0.72,
+                    opacity: bar.score > 0 ? (bar.today ? 1 : 0.78) : 0.25,
                   }}
                 />
               </div>

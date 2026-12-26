@@ -23,6 +23,7 @@ export interface Task {
   location?: string;
   notes?: string;
   recurrence?: TaskRecurrence;
+  dueDate?: string; // YYYY-MM-DD
   lastCompletedDate?: string | null; // YYYY-MM-DD
   subtasks?: Subtask[];
   createdAt: string;
@@ -33,6 +34,7 @@ export interface Habit {
   title: string;
   streak: number;
   lastCompletedDate: string | null; // YYYY-MM-DD
+  completedDates?: string[]; // YYYY-MM-DD history
   createdAt: string;
 }
 
@@ -41,6 +43,7 @@ export interface RouteStop {
   title: string;
   location: string;
   note?: string;
+  date?: string; // YYYY-MM-DD
   completed: boolean;
 }
 
