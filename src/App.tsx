@@ -22,6 +22,7 @@ import {
   type AlarmChallenge,
 } from './components/AlarmRingingModal';
 import { AlarmTab } from './components/AlarmTab';
+import { AuthGate } from './components/AuthGate';
 import { FocusAndNotes } from './components/FocusAndNotes';
 import { HabitTracker } from './components/HabitTracker';
 import { Header } from './components/Header';
@@ -44,6 +45,7 @@ import {
   testNativeAlarmSound,
 } from './nativeAlarm';
 import {
+  clearUserDataStorage,
   getLocalDateKey,
   getYesterdayDateKey,
   loadAlarms,
@@ -408,17 +410,18 @@ export function App() {
 
   const handleSignup = async (name: string, email: string, password: string) => {
     const res = await signupApi(name, email, password);
+    clearUserDataStorage();
     saveAuthToken(res.token);
     saveAuthUser(res.user);
+    setTasks([]);
+    setHabits([]);
+    setRouteStops([]);
+    setAlarms([]);
+    setMilestones([]);
+    setScratchpad('');
     setAuthToken(res.token);
     setAuthUser(res.user);
-    // Push current local data to initialize the new user's cloud account
-    pushSyncApi(res.token, currentSyncData)
-      .then((s) => {
-        setLastSyncedAt(s.updatedAt);
-        setSyncStatus('synced');
-      })
-      .catch(() => {});
+    setSyncStatus('synced');
     showToast(pickText(locale, 'অ্যাকাউন্ট তৈরি হয়েছে!', 'Account created!'));
   };
 
@@ -426,13 +429,22 @@ export function App() {
     if (authToken) {
       await logoutApi(authToken).catch(() => {});
     }
+    alarms.forEach((a) => cancelNativeAlarm(a.id));
+    clearUserDataStorage();
     saveAuthToken(null);
     saveAuthUser(null);
+    setTasks([]);
+    setHabits([]);
+    setRouteStops([]);
+    setAlarms([]);
+    setMilestones([]);
+    setScratchpad('');
     setAuthToken(null);
     setAuthUser(null);
     setSyncStatus('idle');
     setLastSyncedAt(null);
     setShowAccountModal(false);
+    setActiveTab('tasks');
     showToast(pickText(locale, 'সাইন আউট হয়েছে', 'Signed out'));
   };
 
@@ -664,6 +676,19 @@ export function App() {
       setMilestones((prev) => [removed, ...prev]);
     });
   };
+
+  if (!authToken || !authUser) {
+    return (
+      <AuthGate
+        locale={locale}
+        theme={theme}
+        onToggleLocale={() => setLocale((prev) => (prev === 'bn' ? 'en' : 'bn'))}
+        onToggleTheme={() => setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'))}
+        onLogin={handleLogin}
+        onSignup={handleSignup}
+      />
+    );
+  }
 
   return (
     <div className="min-h-screen pb-24 sm:pb-10">
