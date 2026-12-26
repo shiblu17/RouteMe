@@ -14,7 +14,12 @@ import {
   Timer,
   Trash2,
 } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  AlarmRingingModal,
+  createAlarmChallenge,
+  type AlarmChallenge,
+} from './components/AlarmRingingModal';
 import { AlarmTab } from './components/AlarmTab';
 import { FocusAndNotes } from './components/FocusAndNotes';
 import { HabitTracker } from './components/HabitTracker';
@@ -26,6 +31,15 @@ import { StudyTab } from './components/StudyTab';
 import { TaskCard } from './components/TaskCard';
 import { CATEGORIES, TIME_BLOCKS } from './constants';
 import { CATEGORY_LABELS, TAB_LABELS, TIME_BLOCK_LABELS, pickText } from './i18n';
+import {
+  cancelNativeAlarm,
+  getActiveNativeAlarm,
+  isNativeAlarmSupported,
+  listenNativeAlarmTrigger,
+  stopNativeAlarm,
+  syncNativeAlarm,
+  testNativeAlarmSound,
+} from './nativeAlarm';
 import {
   getLocalDateKey,
   getYesterdayDateKey,
@@ -95,6 +109,161 @@ export function App() {
 
   const [toast, setToast] = useState<ToastState | null>(null);
   const toastTimerRef = useRef<number | null>(null);
+
+  // Global alarm ringing state (persists across ALL tabs)
+  const [ringingAlarm, setRingingAlarm] = useState<AlarmItem | null>(null);
+  const [activeChallenge, setActiveChallenge] = useState<AlarmChallenge | null>(null);
+  const audioCtxRef = useRef<AudioContext | null>(null);
+  const beepTimerRef = useRef<number | null>(null);
+
+  const stopWebAlarmSound = useCallback(() => {
+    if (beepTimerRef.current !== null) {
+      window.clearInterval(beepTimerRef.current);
+      beepTimerRef.current = null;
+    }
+    if (audioCtxRef.current) {
+      audioCtxRef.current.close().catch(() => {});
+      audioCtxRef.current = null;
+    }
+    try {
+      navigator.vibrate?.(0);
+    } catch {
+      // Ignore
+    }
+  }, []);
+
+  const startWebAlarmSound = useCallback(() => {
+    stopWebAlarmSound();
+    try {
+      const AudioCtx =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      const ctx = new AudioCtx();
+      audioCtxRef.current = ctx;
+
+      const beep = () => {
+        if (ctx.state === 'suspended') {
+          ctx.resume().catch(() => {});
+        }
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'square';
+        osc.frequency.setValueAtTime(880, ctx.currentTime);
+        gain.gain.setValueAtTime(0.18, ctx.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.35);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start();
+        osc.stop(ctx.currentTime + 0.35);
+        try {
+          navigator.vibrate?.([400, 200, 400]);
+        } catch {
+          // Ignore
+        }
+      };
+
+      beep();
+      beepTimerRef.current = window.setInterval(beep, 700);
+    } catch {
+      // Browser may block autoplay before interaction
+    }
+  }, [stopWebAlarmSound]);
+
+  const triggerAlarm = useCallback(
+    (alarm: AlarmItem, useNativeSound = false) => {
+      setRingingAlarm(alarm);
+      setActiveChallenge(createAlarmChallenge(alarm.challengeType, locale));
+      if (isNativeAlarmSupported()) {
+        if (useNativeSound) {
+          testNativeAlarmSound(alarm);
+        }
+      } else {
+        startWebAlarmSound();
+      }
+    },
+    [locale, startWebAlarmSound],
+  );
+
+  // Sync all alarms to native Android AlarmManager whenever alarms change
+  useEffect(() => {
+    if (!isNativeAlarmSupported()) return;
+    alarms.forEach((alarm) => {
+      syncNativeAlarm(alarm);
+    });
+  }, [alarms]);
+
+  // Check for active ringing native alarm on launch/resume + listen for new triggers
+  useEffect(() => {
+    if (!isNativeAlarmSupported()) return;
+
+    const checkActive = async () => {
+      const info = await getActiveNativeAlarm();
+      if (info.active && info.id) {
+        setRingingAlarm({
+          id: info.id,
+          label: info.label || pickText(locale, 'ঘুম থেকে ওঠার অ্যালার্ম', 'Wake-up alarm'),
+          time: info.time || '',
+          enabled: true,
+          challengeType: info.challengeType || 'math',
+          solvedCount: 0,
+        });
+        setActiveChallenge((prev) => prev ?? createAlarmChallenge(info.challengeType || 'math', locale));
+      }
+    };
+
+    checkActive();
+    let handle: { remove: () => Promise<void> } | null = null;
+    listenNativeAlarmTrigger((data) => {
+      setRingingAlarm({
+        id: data.id,
+        label: data.label || pickText(locale, 'ঘুম থেকে ওঠার অ্যালার্ম', 'Wake-up alarm'),
+        time: data.time || '',
+        enabled: true,
+        challengeType: data.challengeType || 'math',
+        solvedCount: 0,
+      });
+      setActiveChallenge(createAlarmChallenge(data.challengeType || 'math', locale));
+    }).then((h) => {
+      handle = h;
+    });
+
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') checkActive();
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    window.addEventListener('focus', checkActive);
+
+    return () => {
+      document.removeEventListener('visibilitychange', onVisible);
+      window.removeEventListener('focus', checkActive);
+      handle?.remove().catch(() => {});
+    };
+  }, [locale]);
+
+  // Global web/foreground alarm ticker (runs every 1s across ALL tabs)
+  useEffect(() => {
+    const checker = window.setInterval(() => {
+      if (ringingAlarm) return;
+      const now = new Date();
+      const hh = String(now.getHours()).padStart(2, '0');
+      const mm = String(now.getMinutes()).padStart(2, '0');
+      const currentTime = `${hh}:${mm}`;
+      const todayKey = getLocalDateKey(now);
+
+      const match = alarms.find(
+        (a) => a.enabled && a.time === currentTime && a.lastTriggeredDate !== todayKey,
+      );
+      if (match) {
+        triggerAlarm(match, isNativeAlarmSupported());
+      }
+    }, 1000);
+
+    return () => window.clearInterval(checker);
+  }, [alarms, ringingAlarm, triggerAlarm]);
+
+  useEffect(() => {
+    return () => stopWebAlarmSound();
+  }, [stopWebAlarmSound]);
 
   const showToast = (message: string, onUndo?: () => void) => {
     if (toastTimerRef.current !== null) {
@@ -278,18 +447,24 @@ export function App() {
     showToast(pickText(locale, 'অ্যালার্ম সেট হয়েছে', 'Alarm scheduled'));
   };
 
-  const handleMarkAlarmSolved = (id: string, dateKey: string) => {
+  const handleMarkAlarmSolved = (id: string) => {
+    stopWebAlarmSound();
+    stopNativeAlarm();
+    const todayKey = getLocalDateKey();
     setAlarms((prev) =>
       prev.map((a) =>
-        a.id === id ? { ...a, lastTriggeredDate: dateKey, solvedCount: a.solvedCount + 1 } : a,
+        a.id === id ? { ...a, lastTriggeredDate: todayKey, solvedCount: a.solvedCount + 1 } : a,
       ),
     );
+    setRingingAlarm(null);
+    setActiveChallenge(null);
     showToast(pickText(locale, 'সঠিক উত্তর! অ্যালার্ম বন্ধ হয়েছে', 'Solved! Alarm dismissed'));
   };
 
   const handleDeleteAlarm = (id: string) => {
     const removed = alarms.find((a) => a.id === id);
     if (!removed) return;
+    cancelNativeAlarm(id);
     setAlarms((prev) => prev.filter((a) => a.id !== id));
     showToast(pickText(locale, 'অ্যালার্ম মুছে ফেলা হয়েছে', 'Alarm deleted'), () => {
       setAlarms((prev) => [...prev, removed]);
@@ -602,7 +777,7 @@ export function App() {
                 setAlarms((prev) => prev.map((a) => (a.id === id ? { ...a, enabled: !a.enabled } : a)))
               }
               onDeleteAlarm={handleDeleteAlarm}
-              onMarkSolved={handleMarkAlarmSolved}
+              onTestAlarm={(alarm) => triggerAlarm(alarm, true)}
             />
           )}
 
@@ -670,6 +845,16 @@ export function App() {
           RouteMe • {pickText(locale, 'পথ ও পরিকল্পনা', 'Daily Field Journal')}
         </p>
       </div>
+
+      {/* Global No-Snooze Alarm Challenge Modal */}
+      {ringingAlarm && activeChallenge && (
+        <AlarmRingingModal
+          alarm={ringingAlarm}
+          challenge={activeChallenge}
+          locale={locale}
+          onSolved={handleMarkAlarmSolved}
+        />
+      )}
 
       {/* Floating Undo Toast */}
       {toast && (

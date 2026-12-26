@@ -1,0 +1,141 @@
+import { Capacitor, registerPlugin, type PluginListenerHandle } from '@capacitor/core';
+import type { AlarmChallengeType, AlarmItem } from './types';
+
+export interface ActiveNativeAlarm {
+  active: boolean;
+  id?: string;
+  label?: string;
+  time?: string;
+  challengeType?: AlarmChallengeType;
+}
+
+export interface AlarmPermissionStatus {
+  notifications: boolean;
+  exactAlarm: boolean;
+}
+
+interface RouteMeAlarmNative {
+  scheduleAlarm(opts: {
+    id: string;
+    label: string;
+    time: string;
+    challengeType: AlarmChallengeType;
+  }): Promise<void>;
+  cancelAlarm(opts: { id: string }): Promise<void>;
+  stopRinging(): Promise<void>;
+  testNativeAlarm(opts: {
+    id: string;
+    label: string;
+    time: string;
+    challengeType: AlarmChallengeType;
+  }): Promise<void>;
+  getActiveAlarm(): Promise<ActiveNativeAlarm>;
+  getPermissionStatus(): Promise<AlarmPermissionStatus>;
+  requestAlarmPermissions(): Promise<void>;
+  addListener(
+    eventName: 'alarmTriggered',
+    listenerFunc: (data: {
+      id: string;
+      label: string;
+      time: string;
+      challengeType: AlarmChallengeType;
+    }) => void,
+  ): Promise<PluginListenerHandle>;
+}
+
+const NativePlugin = registerPlugin<RouteMeAlarmNative>('RouteMeAlarm');
+
+export const isNativeAlarmSupported = (): boolean => Capacitor.isNativePlatform();
+
+export async function syncNativeAlarm(alarm: AlarmItem): Promise<void> {
+  if (!isNativeAlarmSupported()) return;
+  try {
+    if (alarm.enabled) {
+      await NativePlugin.scheduleAlarm({
+        id: alarm.id,
+        label: alarm.label,
+        time: alarm.time,
+        challengeType: alarm.challengeType,
+      });
+    } else {
+      await NativePlugin.cancelAlarm({ id: alarm.id });
+    }
+  } catch {
+    // Ignore native bridge errors gracefully
+  }
+}
+
+export async function cancelNativeAlarm(id: string): Promise<void> {
+  if (!isNativeAlarmSupported()) return;
+  try {
+    await NativePlugin.cancelAlarm({ id });
+  } catch {
+    // Ignore
+  }
+}
+
+export async function stopNativeAlarm(): Promise<void> {
+  if (!isNativeAlarmSupported()) return;
+  try {
+    await NativePlugin.stopRinging();
+  } catch {
+    // Ignore
+  }
+}
+
+export async function testNativeAlarmSound(alarm: AlarmItem): Promise<void> {
+  if (!isNativeAlarmSupported()) return;
+  try {
+    await NativePlugin.testNativeAlarm({
+      id: alarm.id,
+      label: alarm.label,
+      time: alarm.time,
+      challengeType: alarm.challengeType,
+    });
+  } catch {
+    // Ignore
+  }
+}
+
+export async function getActiveNativeAlarm(): Promise<ActiveNativeAlarm> {
+  if (!isNativeAlarmSupported()) return { active: false };
+  try {
+    return await NativePlugin.getActiveAlarm();
+  } catch {
+    return { active: false };
+  }
+}
+
+export async function getNativeAlarmPermissions(): Promise<AlarmPermissionStatus> {
+  if (!isNativeAlarmSupported()) return { notifications: true, exactAlarm: true };
+  try {
+    return await NativePlugin.getPermissionStatus();
+  } catch {
+    return { notifications: true, exactAlarm: true };
+  }
+}
+
+export async function requestNativeAlarmPermissions(): Promise<void> {
+  if (!isNativeAlarmSupported()) return;
+  try {
+    await NativePlugin.requestAlarmPermissions();
+  } catch {
+    // Ignore
+  }
+}
+
+export async function listenNativeAlarmTrigger(
+  cb: (data: {
+    id: string;
+    label: string;
+    time: string;
+    challengeType: AlarmChallengeType;
+  }) => void,
+): Promise<PluginListenerHandle | null> {
+  if (!isNativeAlarmSupported()) return null;
+  try {
+    return await NativePlugin.addListener('alarmTriggered', cb);
+  } catch {
+    return null;
+  }
+}

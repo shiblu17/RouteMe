@@ -1,7 +1,22 @@
-import { AlarmClock, BellRing, Brain, Calculator, HelpCircle, Plus, ShieldAlert, Trash2, Volume2 } from 'lucide-react';
-import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+import {
+  AlarmClock,
+  Brain,
+  Calculator,
+  HelpCircle,
+  Plus,
+  ShieldAlert,
+  ShieldCheck,
+  Trash2,
+  Volume2,
+} from 'lucide-react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { pickText } from '../i18n';
-import { getLocalDateKey } from '../storage';
+import {
+  getNativeAlarmPermissions,
+  isNativeAlarmSupported,
+  requestNativeAlarmPermissions,
+  type AlarmPermissionStatus,
+} from '../nativeAlarm';
 import type { AlarmChallengeType, AlarmItem, Locale } from '../types';
 
 interface AlarmTabProps {
@@ -10,63 +25,27 @@ interface AlarmTabProps {
   onAddAlarm: (input: Omit<AlarmItem, 'id' | 'solvedCount' | 'lastTriggeredDate'>) => void;
   onToggleAlarm: (id: string) => void;
   onDeleteAlarm: (id: string) => void;
-  onMarkSolved: (id: string, dateKey: string) => void;
+  onTestAlarm: (alarm: AlarmItem) => void;
 }
 
-interface Challenge {
-  question: string;
-  answer: string;
-  hint: string;
-}
-
-const QUIZ_POOL: Record<Locale, Challenge[]> = {
-  bn: [
-    { question: 'বাংলাদেশের রাজধানী কী?', answer: 'dhaka', hint: 'ইংরেজিতে লিখুন (যেমন: dhaka)' },
-    { question: 'সপ্তাহে কত দিন?', answer: '7', hint: 'সংখ্যায় লিখুন' },
-    { question: 'পানির রাসায়নিক সংকেত কী?', answer: 'h2o', hint: 'যেমন: h2o' },
-  ],
-  en: [
-    { question: 'Capital of Bangladesh?', answer: 'dhaka', hint: 'Type in lowercase' },
-    { question: 'How many days in a week?', answer: '7', hint: 'Enter a number' },
-    { question: 'Chemical formula of water?', answer: 'h2o', hint: 'e.g. h2o' },
-  ],
-};
-
-const RIDDLE_POOL: Record<Locale, Challenge[]> = {
-  bn: [
-    { question: 'কোন জিনিস যত বাড়ে, তত কম দেখা যায়?', answer: 'darkness', hint: 'অন্ধকার (darkness)' },
-    { question: 'কোন জিনিসের হাত আছে, কিন্তু তালি দিতে পারে না?', answer: 'clock', hint: 'ঘড়ি (clock)' },
-    { question: 'কী ভাঙলে তবেই ব্যবহার করা যায়?', answer: 'egg', hint: 'ডিম (egg)' },
-  ],
-  en: [
-    { question: 'The more of it there is, the less you see. What is it?', answer: 'darkness', hint: 'One word' },
-    { question: 'What has hands, but can’t clap?', answer: 'clock', hint: 'One word' },
-    { question: 'What has to be broken before you can use it?', answer: 'egg', hint: 'One word' },
-  ],
-};
-
-function createChallenge(type: AlarmChallengeType, locale: Locale): Challenge {
-  if (type === 'math') {
-    const a = Math.floor(Math.random() * 18) + 7;
-    const b = Math.floor(Math.random() * 12) + 4;
-    const isPlus = Math.random() > 0.35;
-    if (isPlus) {
-      return {
-        question: `${a} + ${b} = ?`,
-        answer: String(a + b),
-        hint: pickText(locale, 'যোগফল সংখ্যায় লিখুন', 'Type the sum'),
-      };
-    }
-    const big = Math.max(a, b);
-    const small = Math.min(a, b);
-    return {
-      question: `${big} - ${small} = ?`,
-      answer: String(big - small),
-      hint: pickText(locale, 'বিয়োগফল সংখ্যায় লিখুন', 'Type the difference'),
-    };
+function getTimeUntilAlarm(timeStr: string, locale: Locale): string {
+  if (!timeStr.includes(':')) return '';
+  const [hh, mm] = timeStr.split(':').map(Number);
+  const now = new Date();
+  const target = new Date();
+  target.setHours(hh, mm, 0, 0);
+  if (target.getTime() <= now.getTime()) {
+    target.setDate(target.getDate() + 1);
   }
-  const pool = type === 'quiz' ? QUIZ_POOL[locale] : RIDDLE_POOL[locale];
-  return pool[Math.floor(Math.random() * pool.length)];
+  const diffMins = Math.max(1, Math.round((target.getTime() - now.getTime()) / 60000));
+  const hrs = Math.floor(diffMins / 60);
+  const mins = diffMins % 60;
+  if (locale === 'en') {
+    if (hrs === 0) return `Rings in ${mins}m`;
+    return `Rings in ${hrs}h ${mins}m`;
+  }
+  if (hrs === 0) return `${mins} মি. পর বাজবে`;
+  return `${hrs} ঘণ্টা ${mins} মি. পর বাজবে`;
 }
 
 export function AlarmTab({
@@ -75,98 +54,30 @@ export function AlarmTab({
   onAddAlarm,
   onToggleAlarm,
   onDeleteAlarm,
-  onMarkSolved,
+  onTestAlarm,
 }: AlarmTabProps) {
   const [label, setLabel] = useState('');
   const [time, setTime] = useState('06:30');
   const [challengeType, setChallengeType] = useState<AlarmChallengeType>('math');
-
-  const [ringingAlarm, setRingingAlarm] = useState<AlarmItem | null>(null);
-  const [challenge, setChallenge] = useState<Challenge | null>(null);
-  const [userAnswer, setUserAnswer] = useState('');
-  const [errorMsg, setErrorMsg] = useState('');
-  const [shakeKey, setShakeKey] = useState(0);
-
-  const audioCtxRef = useRef<AudioContext | null>(null);
-  const beepTimerRef = useRef<number | null>(null);
-
-  const stopAlarmSound = useCallback(() => {
-    if (beepTimerRef.current !== null) {
-      window.clearInterval(beepTimerRef.current);
-      beepTimerRef.current = null;
-    }
-    if (audioCtxRef.current) {
-      audioCtxRef.current.close().catch(() => {});
-      audioCtxRef.current = null;
-    }
-  }, []);
-
-  const startAlarmSound = useCallback(() => {
-    stopAlarmSound();
-    try {
-      const AudioCtx =
-        window.AudioContext ||
-        (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-      const ctx = new AudioCtx();
-      audioCtxRef.current = ctx;
-
-      const beep = () => {
-        if (ctx.state === 'suspended') {
-          ctx.resume().catch(() => {});
-        }
-        const osc = ctx.createOscillator();
-        const gain = ctx.createGain();
-        osc.type = 'square';
-        osc.frequency.setValueAtTime(880, ctx.currentTime);
-        gain.gain.setValueAtTime(0.12, ctx.currentTime);
-        gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.35);
-        osc.connect(gain);
-        gain.connect(ctx.destination);
-        osc.start();
-        osc.stop(ctx.currentTime + 0.35);
-      };
-
-      beep();
-      beepTimerRef.current = window.setInterval(beep, 700);
-    } catch {
-      // Browser may block autoplay before interaction
-    }
-  }, [stopAlarmSound]);
-
-  const triggerAlarm = useCallback(
-    (alarm: AlarmItem) => {
-      setRingingAlarm(alarm);
-      setChallenge(createChallenge(alarm.challengeType, locale));
-      setUserAnswer('');
-      setErrorMsg('');
-      startAlarmSound();
-    },
-    [locale, startAlarmSound],
-  );
+  const [perms, setPerms] = useState<AlarmPermissionStatus>({
+    notifications: true,
+    exactAlarm: true,
+  });
+  const isNative = isNativeAlarmSupported();
 
   useEffect(() => {
-    return () => stopAlarmSound();
-  }, [stopAlarmSound]);
+    if (!isNative) return;
+    getNativeAlarmPermissions().then(setPerms);
+    const onFocus = () => getNativeAlarmPermissions().then(setPerms);
+    window.addEventListener('focus', onFocus);
+    return () => window.removeEventListener('focus', onFocus);
+  }, [isNative]);
 
-  useEffect(() => {
-    const checker = window.setInterval(() => {
-      if (ringingAlarm) return;
-      const now = new Date();
-      const hh = String(now.getHours()).padStart(2, '0');
-      const mm = String(now.getMinutes()).padStart(2, '0');
-      const currentTime = `${hh}:${mm}`;
-      const todayKey = getLocalDateKey(now);
-
-      const match = alarms.find(
-        (a) => a.enabled && a.time === currentTime && a.lastTriggeredDate !== todayKey,
-      );
-      if (match) {
-        triggerAlarm(match);
-      }
-    }, 10000);
-
-    return () => window.clearInterval(checker);
-  }, [alarms, ringingAlarm, triggerAlarm]);
+  const handleGrantPermissions = async () => {
+    await requestNativeAlarmPermissions();
+    const updated = await getNativeAlarmPermissions();
+    setPerms(updated);
+  };
 
   const handleSubmitNew = (e: FormEvent) => {
     e.preventDefault();
@@ -175,37 +86,68 @@ export function AlarmTab({
     setLabel('');
   };
 
-  const handleSolve = (e: FormEvent) => {
-    e.preventDefault();
-    if (!challenge || !ringingAlarm) return;
-    const normalized = userAnswer.trim().toLowerCase();
-    if (normalized === challenge.answer.toLowerCase()) {
-      stopAlarmSound();
-      onMarkSolved(ringingAlarm.id, getLocalDateKey());
-      setRingingAlarm(null);
-      setChallenge(null);
-      setUserAnswer('');
-      setErrorMsg('');
-    } else {
-      setShakeKey((k) => k + 1);
-      setErrorMsg(
-        pickText(
-          locale,
-          'ভুল উত্তর! সঠিক উত্তর না দেওয়া পর্যন্ত অ্যালার্ম বন্ধ হবে না।',
-          'Wrong answer! Solve it to dismiss the alarm.',
-        ),
-      );
-    }
-  };
-
   const challengeLabel = (type: AlarmChallengeType) => {
     if (type === 'math') return pickText(locale, 'সহজ ম্যাথ', 'Math');
     if (type === 'quiz') return pickText(locale, 'কুইজ', 'Quiz');
     return pickText(locale, 'ধাঁধা', 'Riddle');
   };
 
+  const missingPermission = isNative && (!perms.notifications || !perms.exactAlarm);
+
   return (
     <div className="space-y-4">
+      {missingPermission && (
+        <div
+          className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border p-4 text-xs"
+          style={{
+            backgroundColor: 'var(--rm-ochre-soft)',
+            borderColor: 'color-mix(in srgb, var(--rm-ochre) 38%, transparent)',
+          }}
+        >
+          <div className="flex items-start gap-2.5">
+            <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0" style={{ color: 'var(--rm-ochre)' }} />
+            <p className="leading-relaxed">
+              <strong style={{ color: 'var(--rm-ochre)' }}>
+                {pickText(locale, 'পারমিশন প্রয়োজন:', 'Permission required:')}
+              </strong>{' '}
+              {pickText(
+                locale,
+                'ফোন লক থাকা অবস্থায় অ্যালার্ম বাজার জন্য Notification ও Exact Alarm অনুমতি দিন।',
+                'Allow Notification & Exact Alarm so alarms ring while your phone is locked.',
+              )}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={handleGrantPermissions}
+            className="rm-press shrink-0 rounded-xl px-3 py-2 text-xs font-semibold text-[#FFFDF9]"
+            style={{ backgroundColor: 'var(--rm-ochre)' }}
+          >
+            {pickText(locale, 'অনুমতি দিন', 'Allow Now')}
+          </button>
+        </div>
+      )}
+
+      {isNative && !missingPermission && (
+        <div
+          className="flex items-center gap-2 rounded-2xl border px-4 py-2.5 text-xs font-medium"
+          style={{
+            backgroundColor: 'var(--rm-pine-soft)',
+            borderColor: 'color-mix(in srgb, var(--rm-pine) 30%, transparent)',
+            color: 'var(--rm-pine)',
+          }}
+        >
+          <ShieldCheck className="h-4 w-4 shrink-0" />
+          <span>
+            {pickText(
+              locale,
+              'নেটিভ Android অ্যালার্ম সক্রিয় — ফোন লক বা অ্যাপ বন্ধ থাকলেও ঠিক সময়ে বাজবে।',
+              'Native Android alarm active — rings on time even when locked or closed.',
+            )}
+          </span>
+        </div>
+      )}
+
       <div
         className="rounded-2xl border p-4 text-xs"
         style={{
@@ -272,167 +214,110 @@ export function AlarmTab({
       </form>
 
       <div className="space-y-2.5">
-        {alarms.map((alarm) => (
+        {alarms.length === 0 ? (
           <div
-            key={alarm.id}
-            className="rm-card rm-card-interactive flex flex-wrap items-center justify-between gap-3 rounded-2xl p-4"
+            className="rounded-2xl border border-dashed p-10 text-center text-sm"
+            style={{ borderColor: 'var(--rm-line)', color: 'var(--rm-muted)' }}
           >
-            <div className="flex items-center gap-3">
-              <div
-                className="flex h-11 w-11 items-center justify-center rounded-xl border"
-                style={{
-                  backgroundColor: 'var(--rm-paper)',
-                  borderColor: 'var(--rm-line)',
-                  color: 'var(--rm-brand)',
-                }}
-              >
-                {alarm.challengeType === 'math' ? (
-                  <Calculator className="h-5 w-5" />
-                ) : alarm.challengeType === 'quiz' ? (
-                  <HelpCircle className="h-5 w-5" />
-                ) : (
-                  <Brain className="h-5 w-5" />
-                )}
-              </div>
-              <div>
-                <div className="flex items-center gap-2">
-                  <span className="font-mono-num text-xl font-bold tracking-tight">
-                    {alarm.time}
-                  </span>
-                  <span
-                    className="rounded-md border px-2 py-0.5 text-[11px] font-medium"
-                    style={{
-                      backgroundColor: 'var(--rm-surface)',
-                      borderColor: 'var(--rm-line)',
-                      color: 'var(--rm-muted)',
-                    }}
-                  >
-                    {challengeLabel(alarm.challengeType)}
-                  </span>
+            {pickText(locale, 'কোনো অ্যালার্ম সেট করা নেই।', 'No alarms set yet.')}
+          </div>
+        ) : (
+          alarms.map((alarm) => (
+            <div
+              key={alarm.id}
+              className="rm-card rm-card-interactive flex flex-wrap items-center justify-between gap-3 rounded-2xl p-4"
+            >
+              <div className="flex items-center gap-3">
+                <div
+                  className="flex h-11 w-11 items-center justify-center rounded-xl border"
+                  style={{
+                    backgroundColor: 'var(--rm-paper)',
+                    borderColor: 'var(--rm-line)',
+                    color: alarm.enabled ? 'var(--rm-brand)' : 'var(--rm-muted)',
+                  }}
+                >
+                  {alarm.challengeType === 'math' ? (
+                    <Calculator className="h-5 w-5" />
+                  ) : alarm.challengeType === 'quiz' ? (
+                    <HelpCircle className="h-5 w-5" />
+                  ) : (
+                    <Brain className="h-5 w-5" />
+                  )}
                 </div>
-                <p className="text-xs" style={{ color: 'var(--rm-muted)' }}>
-                  {alarm.label} • {pickText(locale, 'সলভ:', 'Solved:')} {alarm.solvedCount}
-                </p>
-              </div>
-            </div>
-
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() => triggerAlarm(alarm)}
-                className="rm-press inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-semibold hover:opacity-85"
-                style={{
-                  backgroundColor: 'var(--rm-ochre-soft)',
-                  borderColor: 'color-mix(in srgb, var(--rm-ochre) 35%, transparent)',
-                  color: 'var(--rm-ochre)',
-                }}
-              >
-                <Volume2 className="h-3.5 w-3.5" />
-                {pickText(locale, 'টেস্ট', 'Test')}
-              </button>
-
-              <button
-                type="button"
-                onClick={() => onToggleAlarm(alarm.id)}
-                className="rm-press rounded-lg border px-2.5 py-1.5 text-xs font-semibold"
-                style={
-                  alarm.enabled
-                    ? {
-                        backgroundColor: 'var(--rm-pine-soft)',
-                        borderColor: 'color-mix(in srgb, var(--rm-pine) 35%, transparent)',
-                        color: 'var(--rm-pine)',
-                      }
-                    : {
+                <div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-mono-num text-xl font-bold tracking-tight">
+                      {alarm.time}
+                    </span>
+                    <span
+                      className="rounded-md border px-2 py-0.5 text-[11px] font-medium"
+                      style={{
                         backgroundColor: 'var(--rm-surface)',
                         borderColor: 'var(--rm-line)',
                         color: 'var(--rm-muted)',
-                      }
-                }
-              >
-                {alarm.enabled ? pickText(locale, 'চালু', 'On') : pickText(locale, 'বন্ধ', 'Off')}
-              </button>
+                      }}
+                    >
+                      {challengeLabel(alarm.challengeType)}
+                    </span>
+                  </div>
+                  <p className="text-xs" style={{ color: 'var(--rm-muted)' }}>
+                    {alarm.label}
+                    {alarm.enabled && ` • ${getTimeUntilAlarm(alarm.time, locale)}`}
+                    {` • ${pickText(locale, 'সলভ:', 'Solved:')} ${alarm.solvedCount}`}
+                  </p>
+                </div>
+              </div>
 
-              <button
-                type="button"
-                onClick={() => onDeleteAlarm(alarm.id)}
-                aria-label="Delete alarm"
-                className="rm-press rounded-lg p-1.5 opacity-60 hover:opacity-100"
-                style={{ color: 'var(--rm-brand)' }}
-              >
-                <Trash2 className="h-4 w-4" />
-              </button>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => onTestAlarm(alarm)}
+                  className="rm-press inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-semibold hover:opacity-85"
+                  style={{
+                    backgroundColor: 'var(--rm-ochre-soft)',
+                    borderColor: 'color-mix(in srgb, var(--rm-ochre) 35%, transparent)',
+                    color: 'var(--rm-ochre)',
+                  }}
+                >
+                  <Volume2 className="h-3.5 w-3.5" />
+                  {pickText(locale, 'টেস্ট', 'Test')}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => onToggleAlarm(alarm.id)}
+                  className="rm-press rounded-lg border px-2.5 py-1.5 text-xs font-semibold"
+                  style={
+                    alarm.enabled
+                      ? {
+                          backgroundColor: 'var(--rm-pine-soft)',
+                          borderColor: 'color-mix(in srgb, var(--rm-pine) 35%, transparent)',
+                          color: 'var(--rm-pine)',
+                        }
+                      : {
+                          backgroundColor: 'var(--rm-surface)',
+                          borderColor: 'var(--rm-line)',
+                          color: 'var(--rm-muted)',
+                        }
+                  }
+                >
+                  {alarm.enabled ? pickText(locale, 'চালু', 'On') : pickText(locale, 'বন্ধ', 'Off')}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => onDeleteAlarm(alarm.id)}
+                  aria-label="Delete alarm"
+                  className="rm-press rounded-lg p-1.5 opacity-60 hover:opacity-100"
+                  style={{ color: 'var(--rm-brand)' }}
+                >
+                  <Trash2 className="h-4 w-4" />
+                </button>
+              </div>
             </div>
-          </div>
-        ))}
+          ))
+        )}
       </div>
-
-      {ringingAlarm && challenge && (
-        <div className="rm-backdrop-in fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm">
-          <div
-            key={shakeKey}
-            className={`rm-card rm-modal-in w-full max-w-md rounded-2xl p-6 text-center shadow-2xl ${
-              errorMsg ? 'rm-shake' : ''
-            }`}
-          >
-            <div
-              className="mx-auto mb-3 flex h-14 w-14 animate-bounce items-center justify-center rounded-full"
-              style={{
-                backgroundColor: 'var(--rm-brand-soft)',
-                color: 'var(--rm-brand)',
-              }}
-            >
-              <BellRing className="h-7 w-7" />
-            </div>
-            <h3 className="font-display text-xl font-bold">{ringingAlarm.label}</h3>
-            <p className="mt-1 text-xs font-semibold" style={{ color: 'var(--rm-brand)' }}>
-              {pickText(
-                locale,
-                'No Snooze! অ্যালার্ম বন্ধ করতে নিচের উত্তর দিন',
-                'No Snooze! Solve this to dismiss the alarm',
-              )}
-            </p>
-
-            <div
-              className="my-5 rounded-xl border p-4"
-              style={{
-                backgroundColor: 'var(--rm-paper)',
-                borderColor: 'var(--rm-line)',
-              }}
-            >
-              <p className="font-mono-num text-xl font-bold">{challenge.question}</p>
-              <p className="mt-1 text-xs" style={{ color: 'var(--rm-muted)' }}>
-                {challenge.hint}
-              </p>
-            </div>
-
-            <form onSubmit={handleSolve} className="space-y-3">
-              <input
-                type="text"
-                value={userAnswer}
-                onChange={(e) => {
-                  setUserAnswer(e.target.value);
-                  setErrorMsg('');
-                }}
-                autoFocus
-                placeholder={pickText(locale, 'সঠিক উত্তর লিখুন...', 'Type your answer...')}
-                className="rm-input w-full rounded-xl px-4 py-3 text-center text-base font-semibold"
-              />
-              {errorMsg && (
-                <p className="text-xs font-semibold" style={{ color: 'var(--rm-brand)' }}>
-                  {errorMsg}
-                </p>
-              )}
-              <button
-                type="submit"
-                className="rm-press w-full rounded-xl py-3 text-sm font-bold text-[#FFFDF9] hover:opacity-90"
-                style={{ backgroundColor: 'var(--rm-pine)' }}
-              >
-                {pickText(locale, 'উত্তর জমা দিন ও অ্যালার্ম বন্ধ করুন', 'Submit & Dismiss Alarm')}
-              </button>
-            </form>
-          </div>
-        </div>
-      )}
     </div>
   );
 }

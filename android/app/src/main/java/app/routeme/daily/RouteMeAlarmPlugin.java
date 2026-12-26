@@ -1,0 +1,161 @@
+package app.routeme.daily;
+
+import android.Manifest;
+import android.app.AlarmManager;
+import android.content.Context;
+import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.net.Uri;
+import android.os.Build;
+import android.provider.Settings;
+import androidx.core.content.ContextCompat;
+import com.getcapacitor.JSObject;
+import com.getcapacitor.Plugin;
+import com.getcapacitor.PluginCall;
+import com.getcapacitor.PluginMethod;
+import com.getcapacitor.annotation.CapacitorPlugin;
+import com.getcapacitor.annotation.Permission;
+import com.getcapacitor.annotation.PermissionCallback;
+
+@CapacitorPlugin(
+    name = "RouteMeAlarm",
+    permissions = {
+        @Permission(alias = "notifications", strings = { Manifest.permission.POST_NOTIFICATIONS })
+    }
+)
+public class RouteMeAlarmPlugin extends Plugin {
+
+    @PluginMethod
+    public void scheduleAlarm(PluginCall call) {
+        String id = call.getString("id");
+        String label = call.getString("label", "RouteMe Alarm");
+        String time = call.getString("time");
+        String challenge = call.getString("challengeType", "math");
+
+        if (id == null || time == null) {
+            call.reject("Missing id or time");
+            return;
+        }
+
+        try {
+            AlarmReceiver.scheduleNext(getContext(), id, label, time, challenge);
+            call.resolve();
+        } catch (Exception e) {
+            call.reject("Failed to schedule alarm: " + e.getMessage());
+        }
+    }
+
+    @PluginMethod
+    public void cancelAlarm(PluginCall call) {
+        String id = call.getString("id");
+        if (id != null) {
+            AlarmReceiver.cancel(getContext(), id);
+        }
+        call.resolve();
+    }
+
+    @PluginMethod
+    public void stopRinging(PluginCall call) {
+        AlarmReceiver.stopRinging(getContext());
+        call.resolve();
+    }
+
+    @PluginMethod
+    public void testNativeAlarm(PluginCall call) {
+        String id = call.getString("id", "test-alarm");
+        String label = call.getString("label", "Test Alarm");
+        String time = call.getString("time", "");
+        String challenge = call.getString("challengeType", "math");
+        AlarmReceiver.startRinging(getContext(), id, label, time, challenge);
+        call.resolve();
+    }
+
+    @PluginMethod
+    public void getActiveAlarm(PluginCall call) {
+        JSObject ret = new JSObject();
+        if (AlarmReceiver.isRinging()) {
+            ret.put("active", true);
+            ret.put("id", AlarmReceiver.getCurrentRingingId());
+            ret.put("label", AlarmReceiver.getCurrentRingingLabel());
+            ret.put("time", AlarmReceiver.getCurrentRingingTime());
+            ret.put("challengeType", AlarmReceiver.getCurrentRingingChallenge());
+        } else {
+            ret.put("active", false);
+        }
+        call.resolve(ret);
+    }
+
+    @PluginMethod
+    public void getPermissionStatus(PluginCall call) {
+        Context ctx = getContext();
+        boolean notificationsGranted = true;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            notificationsGranted = ContextCompat.checkSelfPermission(
+                ctx,
+                Manifest.permission.POST_NOTIFICATIONS
+            ) == PackageManager.PERMISSION_GRANTED;
+        }
+
+        boolean exactAlarmGranted = true;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            AlarmManager am = (AlarmManager) ctx.getSystemService(Context.ALARM_SERVICE);
+            exactAlarmGranted = am != null && am.canScheduleExactAlarms();
+        }
+
+        JSObject ret = new JSObject();
+        ret.put("notifications", notificationsGranted);
+        ret.put("exactAlarm", exactAlarmGranted);
+        call.resolve(ret);
+    }
+
+    @PluginMethod
+    public void requestAlarmPermissions(PluginCall call) {
+        Context ctx = getContext();
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            boolean granted = ContextCompat.checkSelfPermission(
+                ctx,
+                Manifest.permission.POST_NOTIFICATIONS
+            ) == PackageManager.PERMISSION_GRANTED;
+            if (!granted) {
+                requestPermissionForAlias("notifications", call, "notificationsCallback");
+                return;
+            }
+        }
+
+        openExactAlarmSettingsIfNeeded(ctx);
+        call.resolve();
+    }
+
+    private void openExactAlarmSettingsIfNeeded(Context ctx) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            AlarmManager am = (AlarmManager) ctx.getSystemService(Context.ALARM_SERVICE);
+            if (am != null && !am.canScheduleExactAlarms()) {
+                try {
+                    Intent i = new Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM);
+                    i.setData(Uri.parse("package:" + ctx.getPackageName()));
+                    i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                    ctx.startActivity(i);
+                } catch (Exception ignored) {}
+            }
+        }
+    }
+
+    @Override
+    protected void handleOnNewIntent(Intent intent) {
+        super.handleOnNewIntent(intent);
+        if (intent != null && intent.hasExtra(AlarmReceiver.EXTRA_ALARM_ID)) {
+            JSObject data = new JSObject();
+            data.put("id", intent.getStringExtra(AlarmReceiver.EXTRA_ALARM_ID));
+            data.put("label", intent.getStringExtra(AlarmReceiver.EXTRA_LABEL));
+            data.put("time", intent.getStringExtra(AlarmReceiver.EXTRA_TIME));
+            data.put("challengeType", intent.getStringExtra(AlarmReceiver.EXTRA_CHALLENGE));
+            notifyListeners("alarmTriggered", data, true);
+        }
+    }
+
+    @PermissionCallback
+    private void notificationsCallback(PluginCall call) {
+        openExactAlarmSettingsIfNeeded(getContext());
+        call.resolve();
+    }
+}
