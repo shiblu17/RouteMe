@@ -1,10 +1,12 @@
 import { AlarmClock, BellRing, Brain, Calculator, HelpCircle, Plus, ShieldAlert, Trash2, Volume2 } from 'lucide-react';
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+import { pickText } from '../i18n';
 import { getLocalDateKey } from '../storage';
-import type { AlarmChallengeType, AlarmItem } from '../types';
+import type { AlarmChallengeType, AlarmItem, Locale } from '../types';
 
 interface AlarmTabProps {
   alarms: AlarmItem[];
+  locale: Locale;
   onAddAlarm: (input: Omit<AlarmItem, 'id' | 'solvedCount' | 'lastTriggeredDate'>) => void;
   onToggleAlarm: (id: string) => void;
   onDeleteAlarm: (id: string) => void;
@@ -17,36 +19,59 @@ interface Challenge {
   hint: string;
 }
 
-const QUIZ_POOL: Challenge[] = [
-  { question: 'বাংলাদেশের রাজধানী কী?', answer: 'dhaka', hint: 'ইংরেজিতে লিখুন (যেমন: dhaka)' },
-  { question: 'সপ্তাহে কত দিন?', answer: '7', hint: 'সংখ্যায় লিখুন' },
-  { question: 'পানির রাসায়নিক সংকেত কী?', answer: 'h2o', hint: 'যেমন: h2o' },
-];
+const QUIZ_POOL: Record<Locale, Challenge[]> = {
+  bn: [
+    { question: 'বাংলাদেশের রাজধানী কী?', answer: 'dhaka', hint: 'ইংরেজিতে লিখুন (যেমন: dhaka)' },
+    { question: 'সপ্তাহে কত দিন?', answer: '7', hint: 'সংখ্যায় লিখুন' },
+    { question: 'পানির রাসায়নিক সংকেত কী?', answer: 'h2o', hint: 'যেমন: h2o' },
+  ],
+  en: [
+    { question: 'Capital of Bangladesh?', answer: 'dhaka', hint: 'Type in lowercase' },
+    { question: 'How many days in a week?', answer: '7', hint: 'Enter a number' },
+    { question: 'Chemical formula of water?', answer: 'h2o', hint: 'e.g. h2o' },
+  ],
+};
 
-const RIDDLE_POOL: Challenge[] = [
-  { question: 'কোন জিনিস যত বাড়ে, তত কম দেখা যায়?', answer: 'darkness', hint: 'অন্ধকার (ইংরেজিতে: darkness)' },
-  { question: 'কোন জিনিসের হাত আছে, কিন্তু তালি দিতে পারে না?', answer: 'clock', hint: 'ঘড়ি (ইংরেজিতে: clock)' },
-  { question: 'কী ভাঙলে তবেই ব্যবহার করা যায়?', answer: 'egg', hint: 'ডিম (ইংরেজিতে: egg)' },
-];
+const RIDDLE_POOL: Record<Locale, Challenge[]> = {
+  bn: [
+    { question: 'কোন জিনিস যত বাড়ে, তত কম দেখা যায়?', answer: 'darkness', hint: 'অন্ধকার (darkness)' },
+    { question: 'কোন জিনিসের হাত আছে, কিন্তু তালি দিতে পারে না?', answer: 'clock', hint: 'ঘড়ি (clock)' },
+    { question: 'কী ভাঙলে তবেই ব্যবহার করা যায়?', answer: 'egg', hint: 'ডিম (egg)' },
+  ],
+  en: [
+    { question: 'The more of it there is, the less you see. What is it?', answer: 'darkness', hint: 'One word' },
+    { question: 'What has hands, but can’t clap?', answer: 'clock', hint: 'One word' },
+    { question: 'What has to be broken before you can use it?', answer: 'egg', hint: 'One word' },
+  ],
+};
 
-function createChallenge(type: AlarmChallengeType): Challenge {
+function createChallenge(type: AlarmChallengeType, locale: Locale): Challenge {
   if (type === 'math') {
     const a = Math.floor(Math.random() * 18) + 7;
     const b = Math.floor(Math.random() * 12) + 4;
     const isPlus = Math.random() > 0.35;
     if (isPlus) {
-      return { question: `${a} + ${b} = ?`, answer: String(a + b), hint: 'যোগফল সংখ্যায় লিখুন' };
+      return {
+        question: `${a} + ${b} = ?`,
+        answer: String(a + b),
+        hint: pickText(locale, 'যোগফল সংখ্যায় লিখুন', 'Type the sum'),
+      };
     }
     const big = Math.max(a, b);
     const small = Math.min(a, b);
-    return { question: `${big} - ${small} = ?`, answer: String(big - small), hint: 'বিয়োগফল সংখ্যায় লিখুন' };
+    return {
+      question: `${big} - ${small} = ?`,
+      answer: String(big - small),
+      hint: pickText(locale, 'বিয়োগফল সংখ্যায় লিখুন', 'Type the difference'),
+    };
   }
-  const pool = type === 'quiz' ? QUIZ_POOL : RIDDLE_POOL;
+  const pool = type === 'quiz' ? QUIZ_POOL[locale] : RIDDLE_POOL[locale];
   return pool[Math.floor(Math.random() * pool.length)];
 }
 
 export function AlarmTab({
   alarms,
+  locale,
   onAddAlarm,
   onToggleAlarm,
   onDeleteAlarm,
@@ -60,11 +85,12 @@ export function AlarmTab({
   const [challenge, setChallenge] = useState<Challenge | null>(null);
   const [userAnswer, setUserAnswer] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
+  const [shakeKey, setShakeKey] = useState(0);
 
   const audioCtxRef = useRef<AudioContext | null>(null);
   const beepTimerRef = useRef<number | null>(null);
 
-  const stopAlarmSound = () => {
+  const stopAlarmSound = useCallback(() => {
     if (beepTimerRef.current !== null) {
       window.clearInterval(beepTimerRef.current);
       beepTimerRef.current = null;
@@ -73,9 +99,9 @@ export function AlarmTab({
       audioCtxRef.current.close().catch(() => {});
       audioCtxRef.current = null;
     }
-  };
+  }, []);
 
-  const startAlarmSound = () => {
+  const startAlarmSound = useCallback(() => {
     stopAlarmSound();
     try {
       const AudioCtx =
@@ -105,19 +131,22 @@ export function AlarmTab({
     } catch {
       // Browser may block autoplay before interaction
     }
-  };
+  }, [stopAlarmSound]);
 
-  const triggerAlarm = (alarm: AlarmItem) => {
-    setRingingAlarm(alarm);
-    setChallenge(createChallenge(alarm.challengeType));
-    setUserAnswer('');
-    setErrorMsg('');
-    startAlarmSound();
-  };
+  const triggerAlarm = useCallback(
+    (alarm: AlarmItem) => {
+      setRingingAlarm(alarm);
+      setChallenge(createChallenge(alarm.challengeType, locale));
+      setUserAnswer('');
+      setErrorMsg('');
+      startAlarmSound();
+    },
+    [locale, startAlarmSound],
+  );
 
   useEffect(() => {
     return () => stopAlarmSound();
-  }, []);
+  }, [stopAlarmSound]);
 
   useEffect(() => {
     const checker = window.setInterval(() => {
@@ -137,11 +166,11 @@ export function AlarmTab({
     }, 10000);
 
     return () => window.clearInterval(checker);
-  }, [alarms, ringingAlarm]);
+  }, [alarms, ringingAlarm, triggerAlarm]);
 
   const handleSubmitNew = (e: FormEvent) => {
     e.preventDefault();
-    const trimmed = label.trim() || 'ঘুম থেকে ওঠার অ্যালার্ম';
+    const trimmed = label.trim() || pickText(locale, 'ঘুম থেকে ওঠার অ্যালার্ম', 'Wake-up alarm');
     onAddAlarm({ label: trimmed, time, enabled: true, challengeType });
     setLabel('');
   };
@@ -158,14 +187,21 @@ export function AlarmTab({
       setUserAnswer('');
       setErrorMsg('');
     } else {
-      setErrorMsg('ভুল উত্তর! সঠিক উত্তর না দেওয়া পর্যন্ত অ্যালার্ম বন্ধ হবে না।');
+      setShakeKey((k) => k + 1);
+      setErrorMsg(
+        pickText(
+          locale,
+          'ভুল উত্তর! সঠিক উত্তর না দেওয়া পর্যন্ত অ্যালার্ম বন্ধ হবে না।',
+          'Wrong answer! Solve it to dismiss the alarm.',
+        ),
+      );
     }
   };
 
   const challengeLabel = (type: AlarmChallengeType) => {
-    if (type === 'math') return 'সহজ ম্যাথ';
-    if (type === 'quiz') return 'কুইজ';
-    return 'ধাঁধা (Riddle)';
+    if (type === 'math') return pickText(locale, 'সহজ ম্যাথ', 'Math');
+    if (type === 'quiz') return pickText(locale, 'কুইজ', 'Quiz');
+    return pickText(locale, 'ধাঁধা', 'Riddle');
   };
 
   return (
@@ -180,7 +216,14 @@ export function AlarmTab({
         <div className="flex items-start gap-2.5">
           <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0" style={{ color: 'var(--rm-brand)' }} />
           <p className="leading-relaxed">
-            <strong style={{ color: 'var(--rm-brand)' }}>No-Snooze মোড:</strong> এই অ্যালার্মে কোনো Snooze বাটন নেই। চ্যালেঞ্জ সলভ না করা পর্যন্ত অ্যালার্ম বাজতেই থাকবে।
+            <strong style={{ color: 'var(--rm-brand)' }}>
+              {pickText(locale, 'No-Snooze মোড:', 'No-Snooze Mode:')}
+            </strong>{' '}
+            {pickText(
+              locale,
+              'এই অ্যালার্মে কোনো Snooze বাটন নেই। চ্যালেঞ্জ সলভ না করা পর্যন্ত অ্যালার্ম বাজতেই থাকবে।',
+              'There is no snooze button. The alarm rings until you solve the challenge.',
+            )}
           </p>
         </div>
       </div>
@@ -188,7 +231,9 @@ export function AlarmTab({
       <form onSubmit={handleSubmitNew} className="rm-card space-y-3 rounded-2xl p-4 sm:p-5">
         <div className="flex items-center gap-2">
           <AlarmClock className="h-4 w-4" style={{ color: 'var(--rm-brand)' }} />
-          <h2 className="font-display text-base font-bold">নতুন No-Snooze অ্যালার্ম</h2>
+          <h2 className="font-display text-base font-bold">
+            {pickText(locale, 'নতুন No-Snooze অ্যালার্ম', 'New No-Snooze Alarm')}
+          </h2>
         </div>
 
         <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
@@ -203,7 +248,7 @@ export function AlarmTab({
             type="text"
             value={label}
             onChange={(e) => setLabel(e.target.value)}
-            placeholder="লেবেল (যেমন: ফজর / সকালের পড়া)"
+            placeholder={pickText(locale, 'লেবেল (যেমন: ফজর / সকালের পড়া)', 'Label (e.g. Morning study)')}
             className="rm-input rounded-xl px-3 py-2 text-sm"
           />
           <select
@@ -211,9 +256,9 @@ export function AlarmTab({
             onChange={(e) => setChallengeType(e.target.value as AlarmChallengeType)}
             className="rm-input rounded-xl px-3 py-2 text-xs font-semibold"
           >
-            <option value="math">সহজ ম্যাথ</option>
-            <option value="quiz">কুইজ</option>
-            <option value="riddle">ধাঁধা (Riddle)</option>
+            <option value="math">{pickText(locale, 'সহজ ম্যাথ', 'Math')}</option>
+            <option value="quiz">{pickText(locale, 'কুইজ', 'Quiz')}</option>
+            <option value="riddle">{pickText(locale, 'ধাঁধা', 'Riddle')}</option>
           </select>
         </div>
 
@@ -222,7 +267,7 @@ export function AlarmTab({
           className="rm-btn-primary inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-semibold"
         >
           <Plus className="h-4 w-4" />
-          অ্যালার্ম সেট করুন
+          {pickText(locale, 'অ্যালার্ম সেট করুন', 'Set Alarm')}
         </button>
       </form>
 
@@ -230,7 +275,7 @@ export function AlarmTab({
         {alarms.map((alarm) => (
           <div
             key={alarm.id}
-            className="rm-card flex flex-wrap items-center justify-between gap-3 rounded-2xl p-4"
+            className="rm-card rm-card-interactive flex flex-wrap items-center justify-between gap-3 rounded-2xl p-4"
           >
             <div className="flex items-center gap-3">
               <div
@@ -266,7 +311,7 @@ export function AlarmTab({
                   </span>
                 </div>
                 <p className="text-xs" style={{ color: 'var(--rm-muted)' }}>
-                  {alarm.label} • সলভ: {alarm.solvedCount} বার
+                  {alarm.label} • {pickText(locale, 'সলভ:', 'Solved:')} {alarm.solvedCount}
                 </p>
               </div>
             </div>
@@ -275,7 +320,7 @@ export function AlarmTab({
               <button
                 type="button"
                 onClick={() => triggerAlarm(alarm)}
-                className="inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition hover:opacity-85"
+                className="rm-press inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-semibold hover:opacity-85"
                 style={{
                   backgroundColor: 'var(--rm-ochre-soft)',
                   borderColor: 'color-mix(in srgb, var(--rm-ochre) 35%, transparent)',
@@ -283,13 +328,13 @@ export function AlarmTab({
                 }}
               >
                 <Volume2 className="h-3.5 w-3.5" />
-                টেস্ট
+                {pickText(locale, 'টেস্ট', 'Test')}
               </button>
 
               <button
                 type="button"
                 onClick={() => onToggleAlarm(alarm.id)}
-                className="rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition"
+                className="rm-press rounded-lg border px-2.5 py-1.5 text-xs font-semibold"
                 style={
                   alarm.enabled
                     ? {
@@ -304,14 +349,14 @@ export function AlarmTab({
                       }
                 }
               >
-                {alarm.enabled ? 'চালু' : 'বন্ধ'}
+                {alarm.enabled ? pickText(locale, 'চালু', 'On') : pickText(locale, 'বন্ধ', 'Off')}
               </button>
 
               <button
                 type="button"
                 onClick={() => onDeleteAlarm(alarm.id)}
                 aria-label="Delete alarm"
-                className="rounded-lg p-1.5 opacity-60 transition hover:opacity-100"
+                className="rm-press rounded-lg p-1.5 opacity-60 hover:opacity-100"
                 style={{ color: 'var(--rm-brand)' }}
               >
                 <Trash2 className="h-4 w-4" />
@@ -322,8 +367,13 @@ export function AlarmTab({
       </div>
 
       {ringingAlarm && challenge && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm">
-          <div className="rm-card w-full max-w-md rounded-2xl p-6 text-center shadow-2xl">
+        <div className="rm-backdrop-in fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm">
+          <div
+            key={shakeKey}
+            className={`rm-card rm-modal-in w-full max-w-md rounded-2xl p-6 text-center shadow-2xl ${
+              errorMsg ? 'rm-shake' : ''
+            }`}
+          >
             <div
               className="mx-auto mb-3 flex h-14 w-14 animate-bounce items-center justify-center rounded-full"
               style={{
@@ -335,7 +385,11 @@ export function AlarmTab({
             </div>
             <h3 className="font-display text-xl font-bold">{ringingAlarm.label}</h3>
             <p className="mt-1 text-xs font-semibold" style={{ color: 'var(--rm-brand)' }}>
-              No Snooze! অ্যালার্ম বন্ধ করতে নিচের উত্তর দিন
+              {pickText(
+                locale,
+                'No Snooze! অ্যালার্ম বন্ধ করতে নিচের উত্তর দিন',
+                'No Snooze! Solve this to dismiss the alarm',
+              )}
             </p>
 
             <div
@@ -360,7 +414,7 @@ export function AlarmTab({
                   setErrorMsg('');
                 }}
                 autoFocus
-                placeholder="সঠিক উত্তর লিখুন..."
+                placeholder={pickText(locale, 'সঠিক উত্তর লিখুন...', 'Type your answer...')}
                 className="rm-input w-full rounded-xl px-4 py-3 text-center text-base font-semibold"
               />
               {errorMsg && (
@@ -370,10 +424,10 @@ export function AlarmTab({
               )}
               <button
                 type="submit"
-                className="w-full rounded-xl py-3 text-sm font-bold text-[#FFFDF9] transition hover:opacity-90"
+                className="rm-press w-full rounded-xl py-3 text-sm font-bold text-[#FFFDF9] hover:opacity-90"
                 style={{ backgroundColor: 'var(--rm-pine)' }}
               >
-                উত্তর জমা দিন ও অ্যালার্ম বন্ধ করুন
+                {pickText(locale, 'উত্তর জমা দিন ও অ্যালার্ম বন্ধ করুন', 'Submit & Dismiss Alarm')}
               </button>
             </form>
           </div>

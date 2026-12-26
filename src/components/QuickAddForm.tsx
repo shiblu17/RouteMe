@@ -1,14 +1,16 @@
 import { ChevronDown, ChevronUp, MapPin, Plus, Star } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 import { CATEGORIES, PRIORITIES, TIME_BLOCKS } from '../constants';
-import type { Category, Priority, Task, TimeBlock } from '../types';
+import { CATEGORY_LABELS, PRIORITY_LABELS, TIME_BLOCK_LABELS, pickText } from '../i18n';
+import type { Category, Locale, Priority, Task, TimeBlock } from '../types';
 
 interface QuickAddFormProps {
+  locale: Locale;
   onAddTask: (task: Omit<Task, 'id' | 'completed' | 'createdAt'>) => void;
   topPriorityCount: number;
 }
 
-export function QuickAddForm({ onAddTask, topPriorityCount }: QuickAddFormProps) {
+export function QuickAddForm({ locale, onAddTask, topPriorityCount }: QuickAddFormProps) {
   const [title, setTitle] = useState('');
   const [priority, setPriority] = useState<Priority>('medium');
   const [timeBlock, setTimeBlock] = useState<TimeBlock>('morning');
@@ -46,16 +48,20 @@ export function QuickAddForm({ onAddTask, topPriorityCount }: QuickAddFormProps)
           type="text"
           value={title}
           onChange={(e) => setTitle(e.target.value)}
-          placeholder="নতুন কাজ লিখুন... (যেমন: দুপুরের মধ্যে রিপোর্ট পাঠানো)"
+          placeholder={pickText(
+            locale,
+            'নতুন কাজ লিখুন... (যেমন: দুপুরের মধ্যে রিপোর্ট পাঠানো)',
+            'Add a new task... (e.g. Send report before noon)',
+          )}
           className="rm-input flex-1 rounded-xl px-4 py-2.5 text-sm"
         />
         <div className="flex gap-2">
           <button
             type="button"
             onClick={() => setShowOptions((prev) => !prev)}
-            className="rm-btn-secondary flex items-center gap-1.5 rounded-xl px-3 py-2.5 text-xs font-semibold"
+            className="rm-btn-secondary rm-press flex items-center gap-1.5 rounded-xl px-3 py-2.5 text-xs font-semibold"
           >
-            অপশন
+            {pickText(locale, 'অপশন', 'Options')}
             {showOptions ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
           </button>
           <button
@@ -64,14 +70,14 @@ export function QuickAddForm({ onAddTask, topPriorityCount }: QuickAddFormProps)
             className="rm-btn-primary flex flex-1 items-center justify-center gap-1.5 rounded-xl px-4 py-2.5 text-sm font-semibold disabled:cursor-not-allowed disabled:opacity-45 sm:flex-initial"
           >
             <Plus className="h-4 w-4" />
-            যোগ করুন
+            {pickText(locale, 'যোগ করুন', 'Add')}
           </button>
         </div>
       </div>
 
       {showOptions && (
         <div
-          className="mt-4 space-y-3 border-t pt-4"
+          className="rm-enter mt-4 space-y-3 border-t pt-4"
           style={{ borderColor: 'var(--rm-line)' }}
         >
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
@@ -80,7 +86,7 @@ export function QuickAddForm({ onAddTask, topPriorityCount }: QuickAddFormProps)
                 className="mb-1 block text-[11px] font-semibold uppercase tracking-wider"
                 style={{ color: 'var(--rm-muted)' }}
               >
-                সময় (Time Block)
+                {pickText(locale, 'সময়', 'Time Block')}
               </label>
               <select
                 value={timeBlock}
@@ -89,7 +95,7 @@ export function QuickAddForm({ onAddTask, topPriorityCount }: QuickAddFormProps)
               >
                 {TIME_BLOCKS.map((tb) => (
                   <option key={tb.id} value={tb.id}>
-                    {tb.emoji} {tb.label}
+                    {TIME_BLOCK_LABELS[locale][tb.id]}
                   </option>
                 ))}
               </select>
@@ -100,7 +106,7 @@ export function QuickAddForm({ onAddTask, topPriorityCount }: QuickAddFormProps)
                 className="mb-1 block text-[11px] font-semibold uppercase tracking-wider"
                 style={{ color: 'var(--rm-muted)' }}
               >
-                ক্যাটাগরি
+                {pickText(locale, 'ক্যাটাগরি', 'Category')}
               </label>
               <select
                 value={category}
@@ -109,7 +115,7 @@ export function QuickAddForm({ onAddTask, topPriorityCount }: QuickAddFormProps)
               >
                 {CATEGORIES.map((cat) => (
                   <option key={cat.id} value={cat.id}>
-                    {cat.label}
+                    {CATEGORY_LABELS[locale][cat.id]}
                   </option>
                 ))}
               </select>
@@ -120,7 +126,7 @@ export function QuickAddForm({ onAddTask, topPriorityCount }: QuickAddFormProps)
                 className="mb-1 block text-[11px] font-semibold uppercase tracking-wider"
                 style={{ color: 'var(--rm-muted)' }}
               >
-                প্রায়োরিটি
+                {pickText(locale, 'প্রায়োরিটি', 'Priority')}
               </label>
               <select
                 value={priority}
@@ -129,7 +135,7 @@ export function QuickAddForm({ onAddTask, topPriorityCount }: QuickAddFormProps)
               >
                 {PRIORITIES.map((p) => (
                   <option key={p.id} value={p.id}>
-                    {p.label}
+                    {PRIORITY_LABELS[locale][p.id]}
                   </option>
                 ))}
               </select>
@@ -146,7 +152,7 @@ export function QuickAddForm({ onAddTask, topPriorityCount }: QuickAddFormProps)
                 type="text"
                 value={location}
                 onChange={(e) => setLocation(e.target.value)}
-                placeholder="লোকেশন (ঐচ্ছিক, যেমন: মতিঝিল বা বাজার)"
+                placeholder={pickText(locale, 'লোকেশন (ঐচ্ছিক)', 'Location (optional)')}
                 className="rm-input w-full rounded-lg py-2 pl-8 pr-3 text-xs"
               />
             </div>
@@ -155,7 +161,7 @@ export function QuickAddForm({ onAddTask, topPriorityCount }: QuickAddFormProps)
               type="text"
               value={notes}
               onChange={(e) => setNotes(e.target.value)}
-              placeholder="ছোট নোট (ঐচ্ছিক)"
+              placeholder={pickText(locale, 'ছোট নোট (ঐচ্ছিক)', 'Quick note (optional)')}
               className="rm-input w-full rounded-lg px-3 py-2 text-xs"
             />
           </div>
@@ -169,10 +175,10 @@ export function QuickAddForm({ onAddTask, topPriorityCount }: QuickAddFormProps)
               className="h-4 w-4 rounded accent-[#C84B31]"
             />
             <Star className="h-3.5 w-3.5" style={{ color: 'var(--rm-ochre)' }} />
-            <span>আজকের Top 3 Priority-তে পিন করুন</span>
+            <span>{pickText(locale, 'আজকের Top 3 Priority-তে পিন করুন', 'Pin to today’s Top 3')}</span>
             {topPriorityCount >= 3 && !isTopPriority && (
               <span className="text-[11px]" style={{ color: 'var(--rm-muted)' }}>
-                (সর্বোচ্চ ৩টি পূর্ণ)
+                {pickText(locale, '(সর্বোচ্চ ৩টি পূর্ণ)', '(max 3 pinned)')}
               </span>
             )}
           </label>

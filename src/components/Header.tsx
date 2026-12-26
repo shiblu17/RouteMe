@@ -1,39 +1,53 @@
+import { Capacitor } from '@capacitor/core';
 import { Download, Moon, Sun } from 'lucide-react';
 import { useState } from 'react';
-import type { ThemeMode } from '../types';
+import { getGreeting, pickText } from '../i18n';
+import type { Locale, ThemeMode } from '../types';
 import { BrandLogo } from './BrandLogo';
 
 interface HeaderProps {
   totalTasks: number;
   completedTasks: number;
   theme: ThemeMode;
+  locale: Locale;
   onToggleTheme: () => void;
-}
-
-function getGreeting(hour: number): string {
-  if (hour < 12) return 'শুভ সকাল';
-  if (hour < 17) return 'শুভ দুপুর';
-  if (hour < 20) return 'শুভ সন্ধ্যা';
-  return 'শুভ রাত্রি';
+  onToggleLocale: () => void;
 }
 
 function getInitialDateInfo() {
   const now = new Date();
   return {
-    greeting: getGreeting(now.getHours()),
+    hour: now.getHours(),
     dayNum: String(now.getDate()).padStart(2, '0'),
     monthShort: new Intl.DateTimeFormat('en-US', { month: 'short' }).format(now).toUpperCase(),
     weekday: new Intl.DateTimeFormat('en-US', { weekday: 'long' }).format(now),
   };
 }
 
+function isRunningAsInstalledApp(): boolean {
+  try {
+    if (Capacitor.isNativePlatform()) return true;
+    if (window.matchMedia('(display-mode: standalone)').matches) return true;
+    const nav = window.navigator as Navigator & { standalone?: boolean };
+    if (nav.standalone === true) return true;
+  } catch {
+    // Ignore detection errors
+  }
+  return false;
+}
+
 export function Header({
   totalTasks,
   completedTasks,
   theme,
+  locale,
   onToggleTheme,
+  onToggleLocale,
 }: HeaderProps) {
-  const [{ greeting, dayNum, monthShort, weekday }] = useState(getInitialDateInfo);
+  const [{ hour, dayNum, monthShort, weekday }] = useState(getInitialDateInfo);
+  const [isInstalledApp] = useState(isRunningAsInstalledApp);
+
+  const greeting = getGreeting(hour, locale);
   const progress = totalTasks === 0 ? 0 : Math.round((completedTasks / totalTasks) * 100);
 
   const radius = 19;
@@ -47,19 +61,19 @@ export function Header({
         style={{ backgroundColor: 'var(--rm-brand)' }}
       />
 
-      <div className="flex items-center justify-between gap-3">
-        <div className="flex min-w-0 items-center gap-3.5">
-          <BrandLogo className="h-11 w-11 shrink-0 drop-shadow-sm sm:h-12 sm:w-12" />
+      <div className="flex items-center justify-between gap-2.5 sm:gap-3">
+        <div className="flex min-w-0 items-center gap-3 sm:gap-3.5">
+          <BrandLogo className="h-10 w-10 shrink-0 drop-shadow-sm sm:h-12 sm:w-12" />
           <div className="min-w-0">
-            <div className="flex items-baseline gap-2.5">
-              <h1 className="font-display text-2xl font-bold tracking-tight sm:text-[26px]">
+            <div className="flex items-baseline gap-2">
+              <h1 className="font-display text-xl font-bold tracking-tight sm:text-[26px]">
                 RouteMe
               </h1>
               <span
                 className="hidden text-[11px] font-medium tracking-wider uppercase sm:inline"
                 style={{ color: 'var(--rm-brand)' }}
               >
-                পথ ও পরিকল্পনা
+                {pickText(locale, 'পথ ও পরিকল্পনা', 'Daily Field Journal')}
               </span>
             </div>
             <p className="truncate text-xs sm:text-sm" style={{ color: 'var(--rm-muted)' }}>
@@ -68,7 +82,7 @@ export function Header({
           </div>
         </div>
 
-        <div className="flex shrink-0 items-center gap-2.5">
+        <div className="flex shrink-0 items-center gap-2">
           <div
             className="hidden items-center gap-2.5 rounded-xl border px-3 py-1.5 sm:flex"
             style={{
@@ -96,7 +110,7 @@ export function Header({
                   strokeLinecap="round"
                   strokeDasharray={circumference}
                   strokeDashoffset={dashOffset}
-                  className="transition-all duration-300"
+                  className="transition-all duration-500 ease-out"
                 />
               </svg>
               <span className="font-mono-num absolute text-[10px] font-bold">
@@ -104,39 +118,73 @@ export function Header({
               </span>
             </div>
             <div className="leading-tight">
-              <p className="text-[10px] font-semibold uppercase tracking-wider" style={{ color: 'var(--rm-muted)' }}>
-                আজকের কাজ
+              <p
+                className="text-[10px] font-semibold uppercase tracking-wider"
+                style={{ color: 'var(--rm-muted)' }}
+              >
+                {pickText(locale, 'আজকের কাজ', 'Today')}
               </p>
               <p className="font-mono-num text-xs font-bold">
-                {completedTasks}/{totalTasks} সম্পন্ন
+                {completedTasks}/{totalTasks} {pickText(locale, 'সম্পন্ন', 'done')}
               </p>
             </div>
           </div>
 
-          <a
-            href="https://github.com/shiblu17/RouteMe/releases/latest/download/RouteMe.apk"
-            target="_blank"
-            rel="noreferrer"
-            aria-label="Download RouteMe Android APK"
-            title="Android অ্যাপ ডাউনলোড (.apk)"
-            className="inline-flex h-10 items-center gap-1.5 rounded-xl px-3 text-xs font-semibold text-[#FFFDF9] shadow-xs transition hover:opacity-90"
-            style={{ backgroundColor: 'var(--rm-brand)' }}
+          {!isInstalledApp && (
+            <a
+              href="https://github.com/shiblu17/RouteMe/releases/latest/download/RouteMe.apk"
+              target="_blank"
+              rel="noreferrer"
+              aria-label="Download RouteMe Android APK"
+              title={pickText(locale, 'Android অ্যাপ ডাউনলোড (.apk)', 'Download Android App (.apk)')}
+              className="rm-press inline-flex h-9 items-center gap-1.5 rounded-xl px-2.5 text-xs font-semibold text-[#FFFDF9] shadow-xs hover:opacity-90 sm:h-10 sm:px-3"
+              style={{ backgroundColor: 'var(--rm-brand)' }}
+            >
+              <Download className="h-3.5 w-3.5 shrink-0 sm:h-4 sm:w-4" />
+              <span className="hidden sm:inline">{pickText(locale, 'Android অ্যাপ', 'Get App')}</span>
+              <span className="sm:hidden">APK</span>
+            </a>
+          )}
+
+          <button
+            type="button"
+            onClick={onToggleLocale}
+            aria-label="Switch language"
+            title={pickText(locale, 'Switch to English', 'বাংলায় পরিবর্তন করুন')}
+            className="rm-btn-secondary rm-press font-mono-num flex h-9 items-center gap-0.5 rounded-xl px-2 text-[11px] font-bold sm:h-10 sm:px-2.5"
           >
-            <Download className="h-4 w-4 shrink-0" />
-            <span className="hidden sm:inline">Android অ্যাপ</span>
-            <span className="sm:hidden">APK</span>
-          </a>
+            <span
+              className="rounded px-1 py-0.5 transition-colors"
+              style={
+                locale === 'bn'
+                  ? { backgroundColor: 'var(--rm-ink)', color: 'var(--rm-paper)' }
+                  : { color: 'var(--rm-muted)' }
+              }
+            >
+              BN
+            </span>
+            <span
+              className="rounded px-1 py-0.5 transition-colors"
+              style={
+                locale === 'en'
+                  ? { backgroundColor: 'var(--rm-ink)', color: 'var(--rm-paper)' }
+                  : { color: 'var(--rm-muted)' }
+              }
+            >
+              EN
+            </span>
+          </button>
 
           <button
             type="button"
             onClick={onToggleTheme}
             aria-label="Toggle theme"
-            className="rm-btn-secondary flex h-10 w-10 items-center justify-center rounded-xl"
+            className="rm-btn-secondary rm-press flex h-9 w-9 items-center justify-center rounded-xl sm:h-10 sm:w-10"
           >
             {theme === 'dark' ? (
-              <Sun className="h-[18px] w-[18px]" style={{ color: 'var(--rm-ochre)' }} />
+              <Sun className="h-[17px] w-[17px] sm:h-[18px] sm:w-[18px]" style={{ color: 'var(--rm-ochre)' }} />
             ) : (
-              <Moon className="h-[18px] w-[18px]" style={{ color: 'var(--rm-ink)' }} />
+              <Moon className="h-[17px] w-[17px] sm:h-[18px] sm:w-[18px]" style={{ color: 'var(--rm-ink)' }} />
             )}
           </button>
         </div>
@@ -144,8 +192,11 @@ export function Header({
 
       {/* Compact mobile progress strip */}
       <div className="mt-3.5 sm:hidden">
-        <div className="mb-1 flex items-center justify-between text-[11px] font-medium" style={{ color: 'var(--rm-muted)' }}>
-          <span>আজকের অগ্রগতি</span>
+        <div
+          className="mb-1 flex items-center justify-between text-[11px] font-medium"
+          style={{ color: 'var(--rm-muted)' }}
+        >
+          <span>{pickText(locale, 'আজকের অগ্রগতি', 'Today’s progress')}</span>
           <span className="font-mono-num font-semibold" style={{ color: 'var(--rm-ink)' }}>
             {completedTasks}/{totalTasks} ({progress}%)
           </span>
@@ -155,7 +206,7 @@ export function Header({
           style={{ backgroundColor: 'var(--rm-surface)' }}
         >
           <div
-            className="h-full rounded-full transition-all duration-300"
+            className="rm-bar-fill h-full rounded-full"
             style={{ width: `${progress}%`, backgroundColor: 'var(--rm-pine)' }}
           />
         </div>

@@ -1,10 +1,14 @@
 import { BookOpen, Camera, CheckCircle2, FileText, HelpCircle, Plus, Trash2 } from 'lucide-react';
 import { useState, type ChangeEvent, type FormEvent } from 'react';
-import type { StudyMilestone } from '../types';
+import { pickText } from '../i18n';
+import type { Locale, StudyMilestone } from '../types';
 
 interface StudyTabProps {
   milestones: StudyMilestone[];
-  onAddMilestone: (input: Omit<StudyMilestone, 'id' | 'proofSubmitted' | 'quizPassed' | 'completed' | 'createdAt'>) => void;
+  locale: Locale;
+  onAddMilestone: (
+    input: Omit<StudyMilestone, 'id' | 'proofSubmitted' | 'quizPassed' | 'completed' | 'createdAt'>,
+  ) => void;
   onMarkProofSubmitted: (id: string) => void;
   onMarkQuizPassed: (id: string) => void;
   onDeleteMilestone: (id: string) => void;
@@ -12,6 +16,7 @@ interface StudyTabProps {
 
 export function StudyTab({
   milestones,
+  locale,
   onAddMilestone,
   onMarkProofSubmitted,
   onMarkQuizPassed,
@@ -26,12 +31,11 @@ export function StudyTab({
   const [quizTarget, setQuizTarget] = useState<StudyMilestone | null>(null);
   const [quizAnswer, setQuizAnswer] = useState('');
   const [quizError, setQuizError] = useState('');
+  const [shakeKey, setShakeKey] = useState(0);
 
   const handlePdfSelect = (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
-    if (file) {
-      setPdfName(file.name);
-    }
+    if (file) setPdfName(file.name);
   };
 
   const handleSubmit = (e: FormEvent) => {
@@ -51,9 +55,7 @@ export function StudyTab({
   };
 
   const handlePhotoProof = (id: string, e: ChangeEvent<HTMLInputElement>) => {
-    if (e.target.files?.[0]) {
-      onMarkProofSubmitted(id);
-    }
+    if (e.target.files?.[0]) onMarkProofSubmitted(id);
   };
 
   const handleQuizSubmit = (e: FormEvent) => {
@@ -74,8 +76,13 @@ export function StudyTab({
       setQuizAnswer('');
       setQuizError('');
     } else {
+      setShakeKey((k) => k + 1);
       setQuizError(
-        `উত্তরে এই টপিকের মূল কী-ওয়ার্ড পাওয়া যায়নি (${allowedKeywords.join(', ')})। আবার পড়ে চেষ্টা করুন!`,
+        pickText(
+          locale,
+          `উত্তরে মূল কী-ওয়ার্ড পাওয়া যায়নি (${allowedKeywords.join(', ')})। আবার চেষ্টা করুন!`,
+          `Missing key concept (${allowedKeywords.join(', ')}). Review and try again!`,
+        ),
       );
     }
   };
@@ -86,7 +93,7 @@ export function StudyTab({
         <div className="flex items-center gap-2">
           <BookOpen className="h-4 w-4" style={{ color: 'var(--rm-brand)' }} />
           <h2 className="font-display text-base font-bold">
-            স্টাডি মাইলস্টোন (প্রুফ ও কুইজসহ)
+            {pickText(locale, 'স্টাডি মাইলস্টোন (প্রুফ ও কুইজসহ)', 'Study Milestones')}
           </h2>
         </div>
 
@@ -95,14 +102,14 @@ export function StudyTab({
             type="text"
             value={subject}
             onChange={(e) => setSubject(e.target.value)}
-            placeholder="বিষয় (যেমন: Physics / Math)"
+            placeholder={pickText(locale, 'বিষয় (যেমন: Physics / Math)', 'Subject (e.g. Physics)')}
             className="rm-input rounded-xl px-3 py-2 text-sm"
           />
           <input
             type="text"
             value={chapter}
             onChange={(e) => setChapter(e.target.value)}
-            placeholder="চ্যাপ্টার / টপিক (যেমন: Chapter 2: Motion)"
+            placeholder={pickText(locale, 'চ্যাপ্টার / টপিক', 'Chapter or topic')}
             className="rm-input rounded-xl px-3 py-2 text-sm"
           />
         </div>
@@ -112,7 +119,11 @@ export function StudyTab({
             type="text"
             value={keywords}
             onChange={(e) => setKeywords(e.target.value)}
-            placeholder="কী-ওয়ার্ড (কমা দিয়ে: speed, velocity)"
+            placeholder={pickText(
+              locale,
+              'কী-ওয়ার্ড (কমা দিয়ে: speed, velocity)',
+              'Keywords (comma separated)',
+            )}
             className="rm-input sm:col-span-2 rounded-xl px-3 py-2 text-xs"
           />
           <input
@@ -124,9 +135,13 @@ export function StudyTab({
         </div>
 
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <label className="rm-btn-secondary inline-flex cursor-pointer items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-semibold">
+          <label className="rm-btn-secondary rm-press inline-flex cursor-pointer items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-semibold">
             <FileText className="h-3.5 w-3.5" />
-            <span>{pdfName ? `PDF: ${pdfName}` : 'চ্যাপ্টারের PDF যুক্ত করুন (ঐচ্ছিক)'}</span>
+            <span>
+              {pdfName
+                ? `PDF: ${pdfName}`
+                : pickText(locale, 'চ্যাপ্টারের PDF যুক্ত করুন (ঐচ্ছিক)', 'Attach chapter PDF (optional)')}
+            </span>
             <input type="file" accept=".pdf" onChange={handlePdfSelect} className="hidden" />
           </label>
 
@@ -136,7 +151,7 @@ export function StudyTab({
             className="rm-btn-primary inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-semibold disabled:opacity-45"
           >
             <Plus className="h-4 w-4" />
-            মাইলস্টোন যোগ করুন
+            {pickText(locale, 'মাইলস্টোন যোগ করুন', 'Add Milestone')}
           </button>
         </div>
       </form>
@@ -145,7 +160,9 @@ export function StudyTab({
         {milestones.map((item) => (
           <div
             key={item.id}
-            className={`rounded-2xl border p-4 transition ${item.completed ? '' : 'rm-card'}`}
+            className={`rounded-2xl border p-4 transition-all duration-200 ${
+              item.completed ? '' : 'rm-card rm-card-interactive'
+            }`}
             style={
               item.completed
                 ? {
@@ -173,16 +190,17 @@ export function StudyTab({
                   </span>
                   {item.completed && (
                     <span
-                      className="inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-semibold text-[#FFFDF9]"
+                      className="rm-pop inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-semibold text-[#FFFDF9]"
                       style={{ backgroundColor: 'var(--rm-pine)' }}
                     >
-                      <CheckCircle2 className="h-3 w-3" /> সম্পন্ন
+                      <CheckCircle2 className="h-3 w-3" /> {pickText(locale, 'সম্পন্ন', 'Done')}
                     </span>
                   )}
                 </div>
                 <h3 className="mt-1.5 text-sm font-bold">{item.chapter}</h3>
                 <p className="mt-0.5 text-xs" style={{ color: 'var(--rm-muted)' }}>
-                  কী-ওয়ার্ড: {item.keywords} {item.pdfName ? `• PDF: ${item.pdfName}` : ''}
+                  {pickText(locale, 'কী-ওয়ার্ড:', 'Keywords:')} {item.keywords}{' '}
+                  {item.pdfName ? `• PDF: ${item.pdfName}` : ''}
                 </p>
               </div>
 
@@ -190,7 +208,7 @@ export function StudyTab({
                 type="button"
                 onClick={() => onDeleteMilestone(item.id)}
                 aria-label="Delete milestone"
-                className="rounded-lg p-1.5 opacity-60 transition hover:opacity-100"
+                className="rm-press rounded-lg p-1.5 opacity-60 hover:opacity-100"
                 style={{ color: 'var(--rm-brand)' }}
               >
                 <Trash2 className="h-4 w-4" />
@@ -199,7 +217,7 @@ export function StudyTab({
 
             <div className="mt-3 flex flex-wrap gap-2">
               <label
-                className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold transition hover:opacity-90"
+                className="rm-press inline-flex cursor-pointer items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold hover:opacity-90"
                 style={
                   item.proofSubmitted
                     ? {
@@ -215,7 +233,11 @@ export function StudyTab({
                 }
               >
                 <Camera className="h-3.5 w-3.5" />
-                <span>{item.proofSubmitted ? 'ছবি প্রুফ জমা হয়েছে' : 'বইয়ের ছবি প্রুফ দিন'}</span>
+                <span>
+                  {item.proofSubmitted
+                    ? pickText(locale, 'ছবি প্রুফ জমা হয়েছে', 'Proof submitted')
+                    : pickText(locale, 'বইয়ের ছবি প্রুফ দিন', 'Submit photo proof')}
+                </span>
                 <input
                   type="file"
                   accept="image/*"
@@ -232,7 +254,7 @@ export function StudyTab({
                   setQuizAnswer('');
                   setQuizError('');
                 }}
-                className="inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold transition hover:opacity-90"
+                className="rm-press inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold hover:opacity-90"
                 style={
                   item.quizPassed
                     ? {
@@ -248,7 +270,11 @@ export function StudyTab({
                 }
               >
                 <HelpCircle className="h-3.5 w-3.5" />
-                <span>{item.quizPassed ? 'কুইজ পাস করেছেন' : 'পড়া শেষে কুইজ দিন'}</span>
+                <span>
+                  {item.quizPassed
+                    ? pickText(locale, 'কুইজ পাস করেছেন', 'Quiz passed')
+                    : pickText(locale, 'পড়া শেষে কুইজ দিন', 'Take recall quiz')}
+                </span>
               </button>
             </div>
           </div>
@@ -256,13 +282,22 @@ export function StudyTab({
       </div>
 
       {quizTarget && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
-          <div className="rm-card w-full max-w-md rounded-2xl p-5 shadow-2xl">
+        <div className="rm-backdrop-in fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
+          <div
+            key={shakeKey}
+            className={`rm-card rm-modal-in w-full max-w-md rounded-2xl p-5 shadow-2xl ${
+              quizError ? 'rm-shake' : ''
+            }`}
+          >
             <h3 className="font-display text-lg font-bold">
-              স্টাডি কুইজ: {quizTarget.chapter}
+              {pickText(locale, 'স্টাডি কুইজ:', 'Recall Quiz:')} {quizTarget.chapter}
             </h3>
             <p className="mt-1 text-xs" style={{ color: 'var(--rm-muted)' }}>
-              এই চ্যাপ্টার থেকে আপনি কী শিখলেন? মূল কী-ওয়ার্ড ব্যবহার করে ১ লাইনে লিখুন:
+              {pickText(
+                locale,
+                'এই চ্যাপ্টার থেকে আপনি কী শিখলেন? মূল কী-ওয়ার্ড ব্যবহার করে ১ লাইনে লিখুন:',
+                'Summarize what you learned in 1 line using key terms:',
+              )}
             </p>
             <form onSubmit={handleQuizSubmit} className="mt-4 space-y-3">
               <textarea
@@ -273,7 +308,7 @@ export function StudyTab({
                 }}
                 rows={3}
                 autoFocus
-                placeholder="সংক্ষিপ্ত উত্তর লিখুন..."
+                placeholder={pickText(locale, 'সংক্ষিপ্ত উত্তর লিখুন...', 'Write your short answer...')}
                 className="rm-input w-full rounded-xl p-3 text-sm"
               />
               {quizError && (
@@ -285,15 +320,15 @@ export function StudyTab({
                 <button
                   type="button"
                   onClick={() => setQuizTarget(null)}
-                  className="rm-btn-secondary rounded-lg px-3 py-2 text-xs font-semibold"
+                  className="rm-btn-secondary rm-press rounded-lg px-3 py-2 text-xs font-semibold"
                 >
-                  বাতিল
+                  {pickText(locale, 'বাতিল', 'Cancel')}
                 </button>
                 <button
                   type="submit"
                   className="rm-btn-primary rounded-lg px-4 py-2 text-xs font-semibold"
                 >
-                  যাচাই করুন
+                  {pickText(locale, 'যাচাই করুন', 'Verify')}
                 </button>
               </div>
             </form>

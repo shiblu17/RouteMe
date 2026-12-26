@@ -64,10 +64,26 @@
   background-color: var(--rm-card);
   border: 1px solid var(--rm-line);
   box-shadow: 0 1px 2px rgba(28, 25, 23, 0.04), 0 6px 18px -14px rgba(28, 25, 23, 0.14);
+  transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 180ms ease,
+    border-color 180ms ease,
+    background-color 180ms ease;
 }
 
 .dark .rm-card {
   box-shadow: 0 1px 0 rgba(255, 255, 255, 0.03) inset, 0 8px 24px -16px rgba(0, 0, 0, 0.6);
+}
+
+.rm-card-interactive:hover {
+  border-color: color-mix(in srgb, var(--rm-brand) 28%, var(--rm-line));
+  box-shadow: 0 2px 6px rgba(28, 25, 23, 0.06), 0 12px 26px -16px rgba(28, 25, 23, 0.18);
+}
+
+.rm-press {
+  transition: transform 120ms cubic-bezier(0.22, 1, 0.36, 1), opacity 150ms ease, background-color 150ms ease;
+}
+.rm-press:active:not(:disabled) {
+  transform: scale(0.96);
 }
 
 .rm-input {
@@ -92,26 +108,142 @@
 .rm-btn-primary {
   background-color: var(--rm-brand);
   color: #fffdf9;
-  transition: background-color 150ms ease, transform 100ms ease;
+  transition: background-color 150ms ease, transform 120ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 150ms ease;
 }
 
 .rm-btn-primary:hover:not(:disabled) {
   background-color: var(--rm-brand-hover);
+  box-shadow: 0 4px 12px -4px color-mix(in srgb, var(--rm-brand) 55%, transparent);
 }
 
 .rm-btn-primary:active:not(:disabled) {
-  transform: translateY(1px);
+  transform: scale(0.97) translateY(1px);
 }
 
 .rm-btn-secondary {
   background-color: var(--rm-surface);
   border: 1px solid var(--rm-line);
   color: var(--rm-ink);
-  transition: background-color 150ms ease, border-color 150ms ease;
+  transition: background-color 150ms ease, border-color 150ms ease, transform 120ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .rm-btn-secondary:hover:not(:disabled) {
   border-color: color-mix(in srgb, var(--rm-ink) 28%, var(--rm-line));
+}
+
+.rm-btn-secondary:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+/* Motion system */
+@keyframes rmFadeSlideUp {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes rmPop {
+  0% {
+    transform: scale(0.8);
+  }
+  55% {
+    transform: scale(1.16);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+@keyframes rmShake {
+  0%, 100% {
+    transform: translateX(0);
+  }
+  20%, 60% {
+    transform: translateX(-6px);
+  }
+  40%, 80% {
+    transform: translateX(6px);
+  }
+}
+
+@keyframes rmModalIn {
+  from {
+    opacity: 0;
+    transform: scale(0.94) translateY(12px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+@keyframes rmBackdropIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes rmToastIn {
+  from {
+    opacity: 0;
+    transform: translateY(16px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes rmPulseRing {
+  0% {
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--rm-brand) 28%, transparent);
+  }
+  70% {
+    box-shadow: 0 0 0 14px color-mix(in srgb, var(--rm-brand) 0%, transparent);
+  }
+  100% {
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--rm-brand) 0%, transparent);
+  }
+}
+
+.rm-enter {
+  animation: rmFadeSlideUp 280ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.rm-pop {
+  animation: rmPop 280ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.rm-shake {
+  animation: rmShake 340ms ease both;
+}
+
+.rm-modal-in {
+  animation: rmModalIn 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.rm-backdrop-in {
+  animation: rmBackdropIn 180ms ease both;
+}
+
+.rm-toast-in {
+  animation: rmToastIn 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.rm-focus-pulse {
+  animation: rmPulseRing 2s ease-out infinite;
+}
+
+.rm-bar-fill {
+  transition: width 650ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .no-scrollbar::-webkit-scrollbar {
@@ -120,4 +252,21 @@
 .no-scrollbar {
   -ms-overflow-style: none;
   scrollbar-width: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rm-enter,
+  .rm-pop,
+  .rm-shake,
+  .rm-modal-in,
+  .rm-backdrop-in,
+  .rm-toast-in,
+  .rm-focus-pulse {
+    animation: none !important;
+  }
+  .rm-card,
+  .rm-bar-fill,
+  .rm-press {
+    transition: none !important;
+  }
 }

@@ -1,10 +1,12 @@
 import { Check, ExternalLink, MapPin, Pencil, Star, Trash2, X } from 'lucide-react';
 import { useState } from 'react';
 import { getCategoryMeta, getPriorityMeta, getTimeBlockMeta } from '../constants';
-import type { Task } from '../types';
+import { CATEGORY_LABELS, PRIORITY_LABELS, TIME_BLOCK_LABELS, pickText } from '../i18n';
+import type { Locale, Task } from '../types';
 
 interface TaskCardProps {
   task: Task;
+  locale: Locale;
   canPinTopPriority: boolean;
   onToggleComplete: (id: string) => void;
   onToggleTopPriority: (id: string) => void;
@@ -14,6 +16,7 @@ interface TaskCardProps {
 
 export function TaskCard({
   task,
+  locale,
   canPinTopPriority,
   onToggleComplete,
   onToggleTopPriority,
@@ -26,6 +29,7 @@ export function TaskCard({
   const categoryMeta = getCategoryMeta(task.category);
   const priorityMeta = getPriorityMeta(task.priority);
   const timeMeta = getTimeBlockMeta(task.timeBlock);
+  const TimeIcon = timeMeta.icon;
 
   const handleSaveEdit = () => {
     const trimmed = draftTitle.trim();
@@ -43,8 +47,8 @@ export function TaskCard({
 
   return (
     <div
-      className={`group rounded-2xl border p-4 transition-all ${
-        task.completed ? 'opacity-65' : 'rm-card'
+      className={`group rounded-2xl border p-4 transition-all duration-200 ${
+        task.completed ? 'opacity-65' : 'rm-card rm-card-interactive'
       }`}
       style={
         task.completed
@@ -59,8 +63,14 @@ export function TaskCard({
         <button
           type="button"
           onClick={() => onToggleComplete(task.id)}
-          aria-label={task.completed ? 'Mark as incomplete' : 'Mark as complete'}
-          className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-md border transition"
+          aria-label={
+            task.completed
+              ? pickText(locale, 'অসম্পূর্ণ করুন', 'Mark as incomplete')
+              : pickText(locale, 'সম্পন্ন করুন', 'Mark as complete')
+          }
+          className={`rm-press mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-md border ${
+            task.completed ? 'rm-pop' : ''
+          }`}
           style={
             task.completed
               ? {
@@ -116,7 +126,7 @@ export function TaskCard({
             </div>
           ) : (
             <p
-              className={`text-sm font-medium leading-snug sm:text-[15px] ${
+              className={`text-sm font-medium leading-snug transition-all duration-200 sm:text-[15px] ${
                 task.completed ? 'line-through opacity-70' : ''
               }`}
             >
@@ -139,21 +149,21 @@ export function TaskCard({
                 color: 'var(--rm-muted)',
               }}
             >
-              <span>{timeMeta.emoji}</span>
-              <span>{timeMeta.label}</span>
+              <TimeIcon className="h-3 w-3 shrink-0" />
+              <span>{TIME_BLOCK_LABELS[locale][task.timeBlock]}</span>
             </span>
 
             <span
               className={`inline-flex items-center rounded-md border px-2 py-0.5 text-[11px] font-medium ${categoryMeta.badgeClass}`}
             >
-              {categoryMeta.label}
+              {CATEGORY_LABELS[locale][task.category]}
             </span>
 
             <span
               className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] font-medium ${priorityMeta.badgeClass}`}
             >
               <span className={`h-1.5 w-1.5 rounded-full ${priorityMeta.dotClass}`} />
-              {priorityMeta.label}
+              {PRIORITY_LABELS[locale][task.priority]}
             </span>
 
             {task.location && mapsUrl && (
@@ -161,7 +171,7 @@ export function TaskCard({
                 href={mapsUrl}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] font-medium transition hover:opacity-85"
+                className="rm-press inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] font-medium hover:opacity-85"
                 style={{
                   backgroundColor: 'var(--rm-ochre-soft)',
                   borderColor: 'color-mix(in srgb, var(--rm-ochre) 35%, transparent)',
@@ -183,18 +193,18 @@ export function TaskCard({
             disabled={!task.isTopPriority && !canPinTopPriority}
             title={
               task.isTopPriority
-                ? 'Top 3 থেকে সরান'
+                ? pickText(locale, 'Top 3 থেকে সরান', 'Unpin from Top 3')
                 : canPinTopPriority
-                  ? 'Top 3-তে পিন করুন'
-                  : 'সর্বোচ্চ ৩টি Top Priority পিন করা যায়'
+                  ? pickText(locale, 'Top 3-তে পিন করুন', 'Pin to Top 3')
+                  : pickText(locale, 'সর্বোচ্চ ৩টি পিন করা যায়', 'Max 3 pinned tasks')
             }
-            className="rounded-lg p-1.5 transition hover:opacity-100 disabled:cursor-not-allowed disabled:opacity-30"
+            className="rm-press rounded-lg p-1.5 hover:opacity-100 disabled:cursor-not-allowed disabled:opacity-30"
             style={{
               color: task.isTopPriority ? 'var(--rm-ochre)' : 'var(--rm-muted)',
               opacity: task.isTopPriority ? 1 : 0.45,
             }}
           >
-            <Star className={`h-4 w-4 ${task.isTopPriority ? 'fill-current' : ''}`} />
+            <Star className={`h-4 w-4 transition-transform ${task.isTopPriority ? 'rm-pop fill-current' : ''}`} />
           </button>
 
           <button
@@ -204,7 +214,7 @@ export function TaskCard({
               setIsEditing(true);
             }}
             aria-label="Edit task"
-            className="rounded-lg p-1.5 opacity-55 transition hover:opacity-100"
+            className="rm-press rounded-lg p-1.5 opacity-55 hover:opacity-100"
             style={{ color: 'var(--rm-muted)' }}
           >
             <Pencil className="h-4 w-4" />
@@ -214,7 +224,7 @@ export function TaskCard({
             type="button"
             onClick={() => onDelete(task.id)}
             aria-label="Delete task"
-            className="rounded-lg p-1.5 opacity-55 transition hover:opacity-100"
+            className="rm-press rounded-lg p-1.5 opacity-55 hover:opacity-100"
             style={{ color: 'var(--rm-brand)' }}
           >
             <Trash2 className="h-4 w-4" />

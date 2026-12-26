@@ -1,4 +1,4 @@
-import type { AlarmItem, Habit, RouteStop, StudyMilestone, Task, ThemeMode } from './types';
+import type { AlarmItem, Habit, Locale, RouteStop, StudyMilestone, Task, ThemeMode } from './types';
 
 const TASKS_STORAGE_KEY = 'routeme_tasks_v1';
 const HABITS_STORAGE_KEY = 'routeme_habits_v1';
@@ -7,6 +7,7 @@ const ALARMS_STORAGE_KEY = 'routeme_alarms_v1';
 const STUDY_STORAGE_KEY = 'routeme_study_v1';
 const SCRATCHPAD_STORAGE_KEY = 'routeme_scratchpad_v1';
 const THEME_STORAGE_KEY = 'routeme_theme_v1';
+const LOCALE_STORAGE_KEY = 'routeme_locale_v1';
 
 export function getLocalDateKey(date: Date = new Date()): string {
   const year = date.getFullYear();
@@ -227,6 +228,24 @@ export function loadTheme(): ThemeMode {
 export function saveTheme(theme: ThemeMode): void {
   try {
     localStorage.setItem(THEME_STORAGE_KEY, theme);
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+export function loadLocale(): Locale {
+  try {
+    const saved = localStorage.getItem(LOCALE_STORAGE_KEY);
+    if (saved === 'en' || saved === 'bn') return saved;
+    return 'bn';
+  } catch {
+    return 'bn';
+  }
+}
+
+export function saveLocale(locale: Locale): void {
+  try {
+    localStorage.setItem(LOCALE_STORAGE_KEY, locale);
   } catch {
     // Ignore storage errors
   }

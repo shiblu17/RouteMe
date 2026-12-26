@@ -61,3 +61,5 @@ export interface StudyMilestone {
 export type ActiveTab = 'tasks' | 'habits' | 'route' | 'alarm' | 'study' | 'focus' | 'progress';
 
 export type ThemeMode = 'light' | 'dark';
+
+export type Locale = 'bn' | 'en';

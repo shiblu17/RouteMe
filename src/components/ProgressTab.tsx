@@ -1,8 +1,10 @@
 import { AlarmClock, BarChart3, BookOpen, CheckSquare, Flame, Navigation } from 'lucide-react';
+import { pickText } from '../i18n';
 import { getLocalDateKey, getYesterdayDateKey } from '../storage';
-import type { AlarmItem, Habit, RouteStop, StudyMilestone, Task } from '../types';
+import type { AlarmItem, Habit, Locale, RouteStop, StudyMilestone, Task } from '../types';
 
 interface ProgressTabProps {
+  locale: Locale;
   tasks: Task[];
   habits: Habit[];
   routeStops: RouteStop[];
@@ -11,6 +13,7 @@ interface ProgressTabProps {
 }
 
 export function ProgressTab({
+  locale,
   tasks,
   habits,
   routeStops,
@@ -40,30 +43,34 @@ export function ProgressTab({
 
   const overallScore = Math.round((tasksPct + habitsPct + stopsPct + studyPct) / 4);
 
+  const radius = 34;
+  const circumference = 2 * Math.PI * radius;
+  const dashOffset = circumference - (overallScore / 100) * circumference;
+
   const cards = [
     {
-      label: 'আজকের কাজ',
+      label: pickText(locale, 'আজকের কাজ', 'Today’s Tasks'),
       value: `${tasksDone} / ${tasks.length}`,
       pct: tasksPct,
       icon: CheckSquare,
       color: 'var(--rm-brand)',
     },
     {
-      label: 'ডেইলি রুটিন',
+      label: pickText(locale, 'ডেইলি রুটিন', 'Daily Habits'),
       value: `${habitsDoneToday} / ${habits.length}`,
       pct: habitsPct,
       icon: Flame,
       color: 'var(--rm-pine)',
     },
     {
-      label: 'রুট স্টপ',
+      label: pickText(locale, 'রুট স্টপ', 'Route Stops'),
       value: `${stopsDone} / ${routeStops.length}`,
       pct: stopsPct,
       icon: Navigation,
       color: 'var(--rm-ochre)',
     },
     {
-      label: 'স্টাডি মাইলস্টোন',
+      label: pickText(locale, 'স্টাডি মাইলস্টোন', 'Study Milestones'),
       value: `${studyDone} / ${milestones.length}`,
       pct: studyPct,
       icon: BookOpen,
@@ -82,23 +89,52 @@ export function ProgressTab({
           style={{ backgroundColor: 'var(--rm-brand)' }}
         />
         <div className="relative flex flex-wrap items-center justify-between gap-4">
-          <div>
-            <div className="flex items-center gap-2 text-[#D6CEC2]">
-              <BarChart3 className="h-4 w-4" />
-              <span className="text-xs font-medium tracking-wide uppercase">
-                ওভারঅল প্রোগ্রেস স্কোর
-              </span>
+          <div className="flex items-center gap-4">
+            <div className="relative flex h-20 w-20 shrink-0 items-center justify-center">
+              <svg className="h-20 w-20 -rotate-90" viewBox="0 0 84 84">
+                <circle
+                  cx="42"
+                  cy="42"
+                  r={radius}
+                  fill="none"
+                  stroke="rgba(255,253,249,0.14)"
+                  strokeWidth="6"
+                />
+                <circle
+                  cx="42"
+                  cy="42"
+                  r={radius}
+                  fill="none"
+                  stroke="#E88B72"
+                  strokeWidth="6"
+                  strokeLinecap="round"
+                  strokeDasharray={circumference}
+                  strokeDashoffset={dashOffset}
+                  className="transition-all duration-700 ease-out"
+                />
+              </svg>
+              <span className="font-mono-num absolute text-sm font-bold">{overallScore}%</span>
             </div>
-            <p className="font-display mt-1 text-4xl font-bold">{overallScore}%</p>
+            <div>
+              <div className="flex items-center gap-2 text-[#D6CEC2]">
+                <BarChart3 className="h-4 w-4" />
+                <span className="text-xs font-medium tracking-wide uppercase">
+                  {pickText(locale, 'ওভারঅল প্রোগ্রেস স্কোর', 'Overall Score')}
+                </span>
+              </div>
+              <p className="font-display mt-0.5 text-3xl font-bold sm:text-4xl">{overallScore}%</p>
+            </div>
           </div>
+
           <div className="space-y-1.5 text-right text-xs text-[#E8E1D6]">
             <p className="font-mono-num flex items-center justify-end gap-1.5">
               <AlarmClock className="h-3.5 w-3.5" style={{ color: '#E88B72' }} />
-              অ্যালার্ম সলভ: {totalAlarmsSolved} বার
+              {pickText(locale, 'অ্যালার্ম সলভ:', 'Alarms solved:')} {totalAlarmsSolved}
             </p>
             <p className="font-mono-num flex items-center justify-end gap-1.5">
               <Flame className="h-3.5 w-3.5" style={{ color: '#E5B869' }} />
-              সর্বোচ্চ স্ট্রিক: {maxStreak} দিন
+              {pickText(locale, 'সর্বোচ্চ স্ট্রিক:', 'Best streak:')} {maxStreak}{' '}
+              {pickText(locale, 'দিন', 'd')}
             </p>
           </div>
         </div>
@@ -108,7 +144,7 @@ export function ProgressTab({
         {cards.map((card) => {
           const Icon = card.icon;
           return (
-            <div key={card.label} className="rm-card rounded-2xl p-4">
+            <div key={card.label} className="rm-card rm-card-interactive rounded-2xl p-4">
               <div className="mb-2.5 flex items-center justify-between">
                 <span className="flex items-center gap-1.5 text-xs font-semibold">
                   <Icon className="h-4 w-4" style={{ color: card.color }} />
@@ -123,7 +159,7 @@ export function ProgressTab({
                 style={{ backgroundColor: 'var(--rm-surface)' }}
               >
                 <div
-                  className="h-full rounded-full transition-all duration-300"
+                  className="rm-bar-fill h-full rounded-full"
                   style={{ width: `${card.pct}%`, backgroundColor: card.color }}
                 />
               </div>

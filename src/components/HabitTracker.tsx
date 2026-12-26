@@ -1,10 +1,12 @@
 import { Check, Flame, Plus, Repeat, Trash2 } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
+import { pickText } from '../i18n';
 import { getLocalDateKey, getYesterdayDateKey } from '../storage';
-import type { Habit } from '../types';
+import type { Habit, Locale } from '../types';
 
 interface HabitTrackerProps {
   habits: Habit[];
+  locale: Locale;
   onAddHabit: (title: string) => void;
   onToggleHabitToday: (id: string) => void;
   onDeleteHabit: (id: string) => void;
@@ -12,6 +14,7 @@ interface HabitTrackerProps {
 
 export function HabitTracker({
   habits,
+  locale,
   onAddHabit,
   onToggleHabitToday,
   onDeleteHabit,
@@ -36,7 +39,9 @@ export function HabitTracker({
         <div className="mb-3 flex items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <Repeat className="h-4 w-4" style={{ color: 'var(--rm-brand)' }} />
-            <h2 className="font-display text-base font-bold">দৈনন্দিন রুটিন ও অভ্যাস</h2>
+            <h2 className="font-display text-base font-bold">
+              {pickText(locale, 'দৈনন্দিন রুটিন ও অভ্যাস', 'Daily Habits')}
+            </h2>
           </div>
           <span
             className="font-mono-num rounded-full border px-2.5 py-0.5 text-[11px] font-semibold"
@@ -46,7 +51,7 @@ export function HabitTracker({
               color: 'var(--rm-pine)',
             }}
           >
-            {completedToday}/{habits.length} আজ সম্পন্ন
+            {completedToday}/{habits.length} {pickText(locale, 'আজ সম্পন্ন', 'done today')}
           </span>
         </div>
 
@@ -55,7 +60,11 @@ export function HabitTracker({
             type="text"
             value={title}
             onChange={(e) => setTitle(e.target.value)}
-            placeholder="নতুন ডেইলি অভ্যাস যোগ করুন... (যেমন: ৩০ মিনিট হাঁটা)"
+            placeholder={pickText(
+              locale,
+              'নতুন অভ্যাস যোগ করুন... (যেমন: ৩০ মিনিট হাঁটা)',
+              'Add a daily habit... (e.g. Walk 30 mins)',
+            )}
             className="rm-input flex-1 rounded-xl px-3.5 py-2.5 text-sm"
           />
           <button
@@ -64,7 +73,7 @@ export function HabitTracker({
             className="rm-btn-primary inline-flex items-center gap-1.5 rounded-xl px-4 py-2.5 text-sm font-semibold disabled:cursor-not-allowed disabled:opacity-45"
           >
             <Plus className="h-4 w-4" />
-            যোগ করুন
+            {pickText(locale, 'যোগ করুন', 'Add')}
           </button>
         </form>
       </div>
@@ -75,7 +84,7 @@ export function HabitTracker({
             className="rounded-2xl border border-dashed p-10 text-center text-sm"
             style={{ borderColor: 'var(--rm-line)', color: 'var(--rm-muted)' }}
           >
-            এখনো কোনো ডেইলি অভ্যাস যোগ করা হয়নি।
+            {pickText(locale, 'এখনো কোনো ডেইলি অভ্যাস যোগ করা হয়নি।', 'No daily habits yet.')}
           </div>
         ) : (
           habits.map((habit) => {
@@ -88,8 +97,8 @@ export function HabitTracker({
             return (
               <div
                 key={habit.id}
-                className={`flex items-center justify-between gap-3 rounded-2xl border p-4 transition ${
-                  isDoneToday ? '' : 'rm-card'
+                className={`flex items-center justify-between gap-3 rounded-2xl border p-4 transition-all duration-200 ${
+                  isDoneToday ? '' : 'rm-card rm-card-interactive'
                 }`}
                 style={
                   isDoneToday
@@ -103,10 +112,12 @@ export function HabitTracker({
                 <button
                   type="button"
                   onClick={() => onToggleHabitToday(habit.id)}
-                  className="flex min-w-0 flex-1 items-center gap-3 text-left"
+                  className="rm-press flex min-w-0 flex-1 items-center gap-3 text-left"
                 >
                   <span
-                    className="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg border transition"
+                    className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-lg border transition-colors ${
+                      isDoneToday ? 'rm-pop' : ''
+                    }`}
                     style={
                       isDoneToday
                         ? {
@@ -123,7 +134,7 @@ export function HabitTracker({
                     {isDoneToday && <Check className="h-4 w-4 stroke-[3]" />}
                   </span>
                   <span
-                    className="truncate text-sm font-semibold"
+                    className="truncate text-sm font-semibold transition-colors"
                     style={{ color: isDoneToday ? 'var(--rm-pine)' : 'var(--rm-ink)' }}
                   >
                     {habit.title}
@@ -132,7 +143,9 @@ export function HabitTracker({
 
                 <div className="flex shrink-0 items-center gap-2">
                   <span
-                    className="font-mono-num inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-semibold"
+                    className={`font-mono-num inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-semibold ${
+                      isDoneToday && activeStreak > 0 ? 'rm-pop' : ''
+                    }`}
                     style={
                       activeStreak > 0
                         ? {
@@ -148,13 +161,13 @@ export function HabitTracker({
                     }
                   >
                     <Flame className="h-3.5 w-3.5" />
-                    {activeStreak} দিন
+                    {activeStreak} {pickText(locale, 'দিন', 'd')}
                   </span>
                   <button
                     type="button"
                     onClick={() => onDeleteHabit(habit.id)}
                     aria-label="Delete habit"
-                    className="rounded-lg p-1.5 opacity-60 transition hover:opacity-100"
+                    className="rm-press rounded-lg p-1.5 opacity-60 hover:opacity-100"
                     style={{ color: 'var(--rm-brand)' }}
                   >
                     <Trash2 className="h-4 w-4" />

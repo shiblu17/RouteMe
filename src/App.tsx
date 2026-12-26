@@ -8,12 +8,13 @@ import {
   ListTodo,
   Navigation,
   Repeat,
+  RotateCcw,
   Search,
   Sparkles,
   Timer,
   Trash2,
 } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { AlarmTab } from './components/AlarmTab';
 import { FocusAndNotes } from './components/FocusAndNotes';
 import { HabitTracker } from './components/HabitTracker';
@@ -24,11 +25,13 @@ import { RoutePlanner } from './components/RoutePlanner';
 import { StudyTab } from './components/StudyTab';
 import { TaskCard } from './components/TaskCard';
 import { CATEGORIES, TIME_BLOCKS } from './constants';
+import { CATEGORY_LABELS, TAB_LABELS, TIME_BLOCK_LABELS, pickText } from './i18n';
 import {
   getLocalDateKey,
   getYesterdayDateKey,
   loadAlarms,
   loadHabits,
+  loadLocale,
   loadRouteStops,
   loadScratchpad,
   loadStudyMilestones,
@@ -36,6 +39,7 @@ import {
   loadTheme,
   saveAlarms,
   saveHabits,
+  saveLocale,
   saveRouteStops,
   saveScratchpad,
   saveStudyMilestones,
@@ -47,6 +51,7 @@ import type {
   AlarmItem,
   Category,
   Habit,
+  Locale,
   RouteStop,
   StudyMilestone,
   Task,
@@ -56,15 +61,21 @@ import type {
 
 const PRIORITY_WEIGHT = { high: 0, medium: 1, low: 2 } as const;
 
-const TABS: { id: ActiveTab; label: string; shortLabel: string; icon: typeof ListTodo }[] = [
-  { id: 'tasks', label: 'কাজ', shortLabel: 'কাজ', icon: ListTodo },
-  { id: 'alarm', label: 'অ্যালার্ম', shortLabel: 'অ্যালার্ম', icon: AlarmClock },
-  { id: 'study', label: 'স্টাডি', shortLabel: 'স্টাডি', icon: BookOpen },
-  { id: 'habits', label: 'রুটিন', shortLabel: 'রুটিন', icon: Repeat },
-  { id: 'route', label: 'রুট', shortLabel: 'রুট', icon: Navigation },
-  { id: 'focus', label: 'ফোকাস', shortLabel: 'ফোকাস', icon: Timer },
-  { id: 'progress', label: 'প্রোগ্রেস', shortLabel: 'প্রোগ্রেস', icon: BarChart3 },
+const TABS: { id: ActiveTab; icon: typeof ListTodo }[] = [
+  { id: 'tasks', icon: ListTodo },
+  { id: 'alarm', icon: AlarmClock },
+  { id: 'study', icon: BookOpen },
+  { id: 'habits', icon: Repeat },
+  { id: 'route', icon: Navigation },
+  { id: 'focus', icon: Timer },
+  { id: 'progress', icon: BarChart3 },
 ];
+
+interface ToastState {
+  id: number;
+  message: string;
+  onUndo?: () => void;
+}
 
 export function App() {
   const [activeTab, setActiveTab] = useState<ActiveTab>('tasks');
@@ -75,11 +86,34 @@ export function App() {
   const [milestones, setMilestones] = useState<StudyMilestone[]>(loadStudyMilestones);
   const [scratchpad, setScratchpad] = useState<string>(loadScratchpad);
   const [theme, setTheme] = useState<ThemeMode>(loadTheme);
+  const [locale, setLocale] = useState<Locale>(loadLocale);
 
   const [selectedTimeBlock, setSelectedTimeBlock] = useState<TimeBlock | 'all'>('all');
   const [selectedCategory, setSelectedCategory] = useState<Category | 'all'>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [hideCompleted, setHideCompleted] = useState(false);
+
+  const [toast, setToast] = useState<ToastState | null>(null);
+  const toastTimerRef = useRef<number | null>(null);
+
+  const showToast = (message: string, onUndo?: () => void) => {
+    if (toastTimerRef.current !== null) {
+      window.clearTimeout(toastTimerRef.current);
+    }
+    setToast({ id: Date.now(), message, onUndo });
+    toastTimerRef.current = window.setTimeout(() => {
+      setToast(null);
+      toastTimerRef.current = null;
+    }, 3600);
+  };
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current !== null) {
+        window.clearTimeout(toastTimerRef.current);
+      }
+    };
+  }, []);
 
   useEffect(() => saveTasks(tasks), [tasks]);
   useEffect(() => saveHabits(habits), [habits]);
@@ -91,6 +125,10 @@ export function App() {
     saveTheme(theme);
     document.documentElement.classList.toggle('dark', theme === 'dark');
   }, [theme]);
+  useEffect(() => {
+    saveLocale(locale);
+    document.documentElement.lang = locale;
+  }, [locale]);
 
   const topPriorityTasks = useMemo(() => tasks.filter((t) => t.isTopPriority), [tasks]);
   const completedCount = useMemo(() => tasks.filter((t) => t.completed).length, [tasks]);
@@ -122,10 +160,19 @@ export function App() {
       { ...input, id: makeId(), completed: false, createdAt: new Date().toISOString() },
       ...prev,
     ]);
+    showToast(pickText(locale, 'নতুন কাজ যোগ হয়েছে', 'Task added'));
   };
 
   const handleToggleComplete = (id: string) => {
-    setTasks((prev) => prev.map((t) => (t.id === id ? { ...t, completed: !t.completed } : t)));
+    const target = tasks.find((t) => t.id === id);
+    if (!target) return;
+    const nextDone = !target.completed;
+    setTasks((prev) => prev.map((t) => (t.id === id ? { ...t, completed: nextDone } : t)));
+    if (nextDone) {
+      showToast(pickText(locale, 'কাজ সম্পন্ন হয়েছে', 'Task completed'), () => {
+        setTasks((prev) => prev.map((t) => (t.id === id ? { ...t, completed: false } : t)));
+      });
+    }
   };
 
   const handleToggleTopPriority = (id: string) => {
@@ -142,11 +189,20 @@ export function App() {
   };
 
   const handleDelete = (id: string) => {
+    const removed = tasks.find((t) => t.id === id);
+    if (!removed) return;
     setTasks((prev) => prev.filter((t) => t.id !== id));
+    showToast(pickText(locale, 'কাজ মুছে ফেলা হয়েছে', 'Task deleted'), () => {
+      setTasks((prev) => [removed, ...prev]);
+    });
   };
 
   const handleClearCompleted = () => {
+    const snapshot = tasks;
     setTasks((prev) => prev.filter((t) => !t.completed));
+    showToast(pickText(locale, 'সম্পন্ন কাজ মুছে ফেলা হয়েছে', 'Completed tasks cleared'), () => {
+      setTasks(snapshot);
+    });
   };
 
   const handleAddHabit = (title: string) => {
@@ -154,6 +210,7 @@ export function App() {
       { id: makeId(), title, streak: 0, lastCompletedDate: null, createdAt: new Date().toISOString() },
       ...prev,
     ]);
+    showToast(pickText(locale, 'নতুন অভ্যাস যোগ হয়েছে', 'Habit added'));
   };
 
   const handleToggleHabitToday = (id: string) => {
@@ -178,8 +235,18 @@ export function App() {
     );
   };
 
+  const handleDeleteHabit = (id: string) => {
+    const removed = habits.find((h) => h.id === id);
+    if (!removed) return;
+    setHabits((prev) => prev.filter((h) => h.id !== id));
+    showToast(pickText(locale, 'অভ্যাস মুছে ফেলা হয়েছে', 'Habit deleted'), () => {
+      setHabits((prev) => [removed, ...prev]);
+    });
+  };
+
   const handleAddStop = (input: Omit<RouteStop, 'id' | 'completed'>) => {
     setRouteStops((prev) => [...prev, { ...input, id: makeId(), completed: false }]);
+    showToast(pickText(locale, 'নতুন রুট স্টপ যোগ হয়েছে', 'Route stop added'));
   };
 
   const handleMoveStop = (id: string, direction: 'up' | 'down') => {
@@ -194,11 +261,21 @@ export function App() {
     });
   };
 
+  const handleDeleteStop = (id: string) => {
+    const removed = routeStops.find((s) => s.id === id);
+    if (!removed) return;
+    setRouteStops((prev) => prev.filter((s) => s.id !== id));
+    showToast(pickText(locale, 'স্টপ মুছে ফেলা হয়েছে', 'Stop deleted'), () => {
+      setRouteStops((prev) => [...prev, removed]);
+    });
+  };
+
   const handleAddAlarm = (input: Omit<AlarmItem, 'id' | 'solvedCount' | 'lastTriggeredDate'>) => {
     setAlarms((prev) => [
       ...prev,
       { ...input, id: makeId(), solvedCount: 0, lastTriggeredDate: null },
     ]);
+    showToast(pickText(locale, 'অ্যালার্ম সেট হয়েছে', 'Alarm scheduled'));
   };
 
   const handleMarkAlarmSolved = (id: string, dateKey: string) => {
@@ -207,6 +284,16 @@ export function App() {
         a.id === id ? { ...a, lastTriggeredDate: dateKey, solvedCount: a.solvedCount + 1 } : a,
       ),
     );
+    showToast(pickText(locale, 'সঠিক উত্তর! অ্যালার্ম বন্ধ হয়েছে', 'Solved! Alarm dismissed'));
+  };
+
+  const handleDeleteAlarm = (id: string) => {
+    const removed = alarms.find((a) => a.id === id);
+    if (!removed) return;
+    setAlarms((prev) => prev.filter((a) => a.id !== id));
+    showToast(pickText(locale, 'অ্যালার্ম মুছে ফেলা হয়েছে', 'Alarm deleted'), () => {
+      setAlarms((prev) => [...prev, removed]);
+    });
   };
 
   const handleAddMilestone = (
@@ -223,6 +310,7 @@ export function App() {
       },
       ...prev,
     ]);
+    showToast(pickText(locale, 'মাইলস্টোন যোগ হয়েছে', 'Milestone added'));
   };
 
   const handleMarkProof = (id: string) => {
@@ -231,6 +319,7 @@ export function App() {
         m.id === id ? { ...m, proofSubmitted: true, completed: m.quizPassed } : m,
       ),
     );
+    showToast(pickText(locale, 'ছবি প্রুফ জমা হয়েছে', 'Photo proof saved'));
   };
 
   const handleMarkQuiz = (id: string) => {
@@ -239,6 +328,16 @@ export function App() {
         m.id === id ? { ...m, quizPassed: true, completed: true } : m,
       ),
     );
+    showToast(pickText(locale, 'কুইজ পাস! মাইলস্টোন সম্পন্ন', 'Quiz passed! Milestone done'));
+  };
+
+  const handleDeleteMilestone = (id: string) => {
+    const removed = milestones.find((m) => m.id === id);
+    if (!removed) return;
+    setMilestones((prev) => prev.filter((m) => m.id !== id));
+    showToast(pickText(locale, 'মাইলস্টোন মুছে ফেলা হয়েছে', 'Milestone deleted'), () => {
+      setMilestones((prev) => [removed, ...prev]);
+    });
   };
 
   return (
@@ -248,7 +347,9 @@ export function App() {
           totalTasks={tasks.length}
           completedTasks={completedCount}
           theme={theme}
+          locale={locale}
           onToggleTheme={() => setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'))}
+          onToggleLocale={() => setLocale((prev) => (prev === 'bn' ? 'en' : 'bn'))}
         />
 
         {/* Editorial underline navigation (tablet/desktop) */}
@@ -266,16 +367,16 @@ export function App() {
                   key={tab.id}
                   type="button"
                   onClick={() => setActiveTab(tab.id)}
-                  className="relative flex shrink-0 items-center gap-1.5 px-3.5 py-2.5 text-xs font-semibold transition-colors"
+                  className="rm-press relative flex shrink-0 items-center gap-1.5 px-3.5 py-2.5 text-xs font-semibold transition-colors"
                   style={{
                     color: isActive ? 'var(--rm-brand)' : 'var(--rm-muted)',
                   }}
                 >
                   <Icon className="h-3.5 w-3.5" />
-                  <span>{tab.label}</span>
+                  <span>{TAB_LABELS[locale][tab.id]}</span>
                   {isActive && (
                     <span
-                      className="absolute inset-x-2 bottom-[-1px] h-[2px] rounded-full"
+                      className="rm-pop absolute inset-x-2 bottom-[-1px] h-[2px] rounded-full"
                       style={{ backgroundColor: 'var(--rm-brand)' }}
                     />
                   )}
@@ -285,10 +386,14 @@ export function App() {
           </div>
         </nav>
 
-        <main className="space-y-5">
+        <main key={activeTab} className="rm-enter space-y-5">
           {activeTab === 'tasks' && (
             <div className="space-y-5">
-              <QuickAddForm onAddTask={handleAddTask} topPriorityCount={topPriorityTasks.length} />
+              <QuickAddForm
+                locale={locale}
+                onAddTask={handleAddTask}
+                topPriorityCount={topPriorityTasks.length}
+              />
 
               {topPriorityTasks.length > 0 && (
                 <section
@@ -302,11 +407,15 @@ export function App() {
                     <div className="flex items-center gap-2">
                       <Sparkles className="h-4 w-4" style={{ color: 'var(--rm-ochre)' }} />
                       <h2 className="font-display text-sm font-bold tracking-tight">
-                        আজকের Top {topPriorityTasks.length} Priority
+                        {pickText(
+                          locale,
+                          `আজকের Top ${topPriorityTasks.length} Priority`,
+                          `Today’s Top ${topPriorityTasks.length}`,
+                        )}
                       </h2>
                     </div>
                     <span className="text-[11px] font-medium" style={{ color: 'var(--rm-ochre)' }}>
-                      সর্বোচ্চ ৩টি পিন করা যায়
+                      {pickText(locale, 'সর্বোচ্চ ৩টি পিন করা যায়', 'Up to 3 pinned')}
                     </span>
                   </div>
                   <div className="space-y-2.5">
@@ -314,6 +423,7 @@ export function App() {
                       <TaskCard
                         key={`top-${task.id}`}
                         task={task}
+                        locale={locale}
                         canPinTopPriority={topPriorityTasks.length < 3}
                         onToggleComplete={handleToggleComplete}
                         onToggleTopPriority={handleToggleTopPriority}
@@ -331,7 +441,7 @@ export function App() {
                     <button
                       type="button"
                       onClick={() => setSelectedTimeBlock('all')}
-                      className="rounded-lg border px-3 py-1.5 text-xs font-semibold transition"
+                      className="rm-press rounded-lg border px-3 py-1.5 text-xs font-semibold"
                       style={
                         selectedTimeBlock === 'all'
                           ? {
@@ -346,16 +456,17 @@ export function App() {
                             }
                       }
                     >
-                      সব সময়
+                      {pickText(locale, 'সব সময়', 'All Day')}
                     </button>
                     {TIME_BLOCKS.map((tb) => {
                       const active = selectedTimeBlock === tb.id;
+                      const TbIcon = tb.icon;
                       return (
                         <button
                           key={tb.id}
                           type="button"
                           onClick={() => setSelectedTimeBlock(tb.id)}
-                          className="inline-flex items-center gap-1 rounded-lg border px-3 py-1.5 text-xs font-semibold transition"
+                          className="rm-press inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold"
                           style={
                             active
                               ? {
@@ -370,8 +481,8 @@ export function App() {
                                 }
                           }
                         >
-                          <span>{tb.emoji}</span>
-                          <span>{tb.label}</span>
+                          <TbIcon className="h-3.5 w-3.5 shrink-0" />
+                          <span>{TIME_BLOCK_LABELS[locale][tb.id]}</span>
                         </button>
                       );
                     })}
@@ -387,7 +498,11 @@ export function App() {
                         type="text"
                         value={searchQuery}
                         onChange={(e) => setSearchQuery(e.target.value)}
-                        placeholder="কাজ বা লোকেশন খুঁজুন..."
+                        placeholder={pickText(
+                          locale,
+                          'কাজ বা লোকেশন খুঁজুন...',
+                          'Search tasks or locations...',
+                        )}
                         className="rm-input w-full rounded-xl py-2 pl-9 pr-3 text-xs"
                       />
                     </div>
@@ -397,20 +512,24 @@ export function App() {
                         onChange={(e) => setSelectedCategory(e.target.value as Category | 'all')}
                         className="rm-input rounded-xl px-3 py-2 text-xs font-medium"
                       >
-                        <option value="all">সব ক্যাটাগরি</option>
+                        <option value="all">{pickText(locale, 'সব ক্যাটাগরি', 'All categories')}</option>
                         {CATEGORIES.map((c) => (
                           <option key={c.id} value={c.id}>
-                            {c.label}
+                            {CATEGORY_LABELS[locale][c.id]}
                           </option>
                         ))}
                       </select>
                       <button
                         type="button"
                         onClick={() => setHideCompleted((prev) => !prev)}
-                        className="rm-btn-secondary inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-medium"
+                        className="rm-btn-secondary rm-press inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-medium"
                       >
                         {hideCompleted ? <Eye className="h-3.5 w-3.5" /> : <EyeOff className="h-3.5 w-3.5" />}
-                        <span>{hideCompleted ? 'দেখান' : 'লুকান'}</span>
+                        <span>
+                          {hideCompleted
+                            ? pickText(locale, 'দেখান', 'Show')
+                            : pickText(locale, 'লুকান', 'Hide')}
+                        </span>
                       </button>
                     </div>
                   </div>
@@ -427,7 +546,11 @@ export function App() {
                     >
                       <CheckCircle2 className="mb-2 h-8 w-8 opacity-35" style={{ color: 'var(--rm-muted)' }} />
                       <p className="text-sm font-medium" style={{ color: 'var(--rm-muted)' }}>
-                        এই ফিল্টারে কোনো কাজ পাওয়া যায়নি
+                        {pickText(
+                          locale,
+                          'এই ফিল্টারে কোনো কাজ পাওয়া যায়নি',
+                          'No tasks match this filter',
+                        )}
                       </p>
                     </div>
                   ) : (
@@ -435,6 +558,7 @@ export function App() {
                       <TaskCard
                         key={task.id}
                         task={task}
+                        locale={locale}
                         canPinTopPriority={topPriorityTasks.length < 3}
                         onToggleComplete={handleToggleComplete}
                         onToggleTopPriority={handleToggleTopPriority}
@@ -448,15 +572,21 @@ export function App() {
 
               {completedCount > 0 && (
                 <footer className="flex items-center justify-between pt-1 text-xs" style={{ color: 'var(--rm-muted)' }}>
-                  <span>মোট {completedCount}টি কাজ সম্পন্ন হয়েছে</span>
+                  <span>
+                    {pickText(
+                      locale,
+                      `মোট ${completedCount}টি কাজ সম্পন্ন হয়েছে`,
+                      `${completedCount} completed`,
+                    )}
+                  </span>
                   <button
                     type="button"
                     onClick={handleClearCompleted}
-                    className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 font-semibold transition hover:opacity-80"
+                    className="rm-press inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 font-semibold hover:opacity-80"
                     style={{ color: 'var(--rm-brand)' }}
                   >
                     <Trash2 className="h-3.5 w-3.5" />
-                    সম্পন্ন কাজ মুছুন
+                    {pickText(locale, 'সম্পন্ন কাজ মুছুন', 'Clear completed')}
                   </button>
                 </footer>
               )}
@@ -466,11 +596,12 @@ export function App() {
           {activeTab === 'alarm' && (
             <AlarmTab
               alarms={alarms}
+              locale={locale}
               onAddAlarm={handleAddAlarm}
               onToggleAlarm={(id) =>
                 setAlarms((prev) => prev.map((a) => (a.id === id ? { ...a, enabled: !a.enabled } : a)))
               }
-              onDeleteAlarm={(id) => setAlarms((prev) => prev.filter((a) => a.id !== id))}
+              onDeleteAlarm={handleDeleteAlarm}
               onMarkSolved={handleMarkAlarmSolved}
             />
           )}
@@ -478,25 +609,28 @@ export function App() {
           {activeTab === 'study' && (
             <StudyTab
               milestones={milestones}
+              locale={locale}
               onAddMilestone={handleAddMilestone}
               onMarkProofSubmitted={handleMarkProof}
               onMarkQuizPassed={handleMarkQuiz}
-              onDeleteMilestone={(id) => setMilestones((prev) => prev.filter((m) => m.id !== id))}
+              onDeleteMilestone={handleDeleteMilestone}
             />
           )}
 
           {activeTab === 'habits' && (
             <HabitTracker
               habits={habits}
+              locale={locale}
               onAddHabit={handleAddHabit}
               onToggleHabitToday={handleToggleHabitToday}
-              onDeleteHabit={(id) => setHabits((prev) => prev.filter((h) => h.id !== id))}
+              onDeleteHabit={handleDeleteHabit}
             />
           )}
 
           {activeTab === 'route' && (
             <RoutePlanner
               stops={routeStops}
+              locale={locale}
               onAddStop={handleAddStop}
               onToggleStop={(id) =>
                 setRouteStops((prev) =>
@@ -504,17 +638,22 @@ export function App() {
                 )
               }
               onMoveStop={handleMoveStop}
-              onDeleteStop={(id) => setRouteStops((prev) => prev.filter((s) => s.id !== id))}
+              onDeleteStop={handleDeleteStop}
               onResetStops={() => setRouteStops((prev) => prev.map((s) => ({ ...s, completed: false })))}
             />
           )}
 
           {activeTab === 'focus' && (
-            <FocusAndNotes scratchpad={scratchpad} onChangeScratchpad={setScratchpad} />
+            <FocusAndNotes
+              locale={locale}
+              scratchpad={scratchpad}
+              onChangeScratchpad={setScratchpad}
+            />
           )}
 
           {activeTab === 'progress' && (
             <ProgressTab
+              locale={locale}
               tasks={tasks}
               habits={habits}
               routeStops={routeStops}
@@ -524,10 +663,40 @@ export function App() {
           )}
         </main>
 
-        <p className="hidden pt-4 text-center text-[11px] tracking-wide sm:block" style={{ color: 'var(--rm-muted)', opacity: 0.65 }}>
-          RouteMe • পথ ও পরিকল্পনা • Field Journal Edition
+        <p
+          className="hidden pt-4 text-center text-[11px] tracking-wide sm:block"
+          style={{ color: 'var(--rm-muted)', opacity: 0.65 }}
+        >
+          RouteMe • {pickText(locale, 'পথ ও পরিকল্পনা', 'Daily Field Journal')}
         </p>
       </div>
+
+      {/* Floating Undo Toast */}
+      {toast && (
+        <div
+          key={toast.id}
+          role="status"
+          aria-live="polite"
+          className="rm-toast-in fixed bottom-20 left-1/2 z-50 flex -translate-x-1/2 items-center gap-3 rounded-xl px-4 py-2.5 text-xs font-semibold text-[#FFFDF9] shadow-xl sm:bottom-6"
+          style={{ backgroundColor: '#1C1917' }}
+        >
+          <span>{toast.message}</span>
+          {toast.onUndo && (
+            <button
+              type="button"
+              onClick={() => {
+                toast.onUndo?.();
+                setToast(null);
+              }}
+              className="rm-press inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-bold"
+              style={{ backgroundColor: 'rgba(255,253,249,0.14)', color: '#E88B72' }}
+            >
+              <RotateCcw className="h-3 w-3" />
+              {pickText(locale, 'পূর্বাবস্থা', 'Undo')}
+            </button>
+          )}
+        </div>
+      )}
 
       {/* Sleek mobile bottom app dock */}
       <nav
@@ -547,14 +716,14 @@ export function App() {
                 key={tab.id}
                 type="button"
                 onClick={() => setActiveTab(tab.id)}
-                className="flex min-w-[50px] flex-1 flex-col items-center gap-0.5 rounded-xl px-1 py-1.5 text-[10px] font-semibold transition"
+                className="rm-press flex min-w-[50px] flex-1 flex-col items-center gap-0.5 rounded-xl px-1 py-1.5 text-[10px] font-semibold"
                 style={{
                   color: isActive ? 'var(--rm-brand)' : 'var(--rm-muted)',
                   backgroundColor: isActive ? 'var(--rm-brand-soft)' : 'transparent',
                 }}
               >
                 <Icon className="h-4 w-4 shrink-0" />
-                <span className="truncate">{tab.shortLabel}</span>
+                <span className="truncate">{TAB_LABELS[locale][tab.id]}</span>
               </button>
             );
           })}

@@ -10,10 +10,12 @@ import {
   Trash2,
 } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
-import type { RouteStop } from '../types';
+import { pickText } from '../i18n';
+import type { Locale, RouteStop } from '../types';
 
 interface RoutePlannerProps {
   stops: RouteStop[];
+  locale: Locale;
   onAddStop: (stop: Omit<RouteStop, 'id' | 'completed'>) => void;
   onToggleStop: (id: string) => void;
   onMoveStop: (id: string, direction: 'up' | 'down') => void;
@@ -23,6 +25,7 @@ interface RoutePlannerProps {
 
 export function RoutePlanner({
   stops,
+  locale,
   onAddStop,
   onToggleStop,
   onMoveStop,
@@ -70,7 +73,7 @@ export function RoutePlanner({
           <div className="flex items-center gap-2">
             <Navigation className="h-4 w-4" style={{ color: 'var(--rm-ochre)' }} />
             <h2 className="font-display text-base font-bold">
-              রুট প্ল্যানার (Stop-by-Stop)
+              {pickText(locale, 'রুট প্ল্যানার (Stop-by-Stop)', 'Route Planner')}
             </h2>
           </div>
 
@@ -79,10 +82,10 @@ export function RoutePlanner({
               <button
                 type="button"
                 onClick={onResetStops}
-                className="rm-btn-secondary inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-semibold"
+                className="rm-btn-secondary rm-press inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-semibold"
               >
                 <RotateCcw className="h-3.5 w-3.5" />
-                রিসেট
+                {pickText(locale, 'রিসেট', 'Reset')}
               </button>
             )}
 
@@ -91,11 +94,11 @@ export function RoutePlanner({
                 href={fullRouteUrl}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold text-[#FFFDF9] transition hover:opacity-90"
+                className="rm-press inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold text-[#FFFDF9] hover:opacity-90"
                 style={{ backgroundColor: 'var(--rm-ochre)' }}
               >
                 <Navigation className="h-3.5 w-3.5" />
-                পুরো রুট ম্যাপে দেখুন
+                {pickText(locale, 'পুরো রুট ম্যাপে দেখুন', 'Open Full Route')}
                 <ExternalLink className="h-3 w-3" />
               </a>
             )}
@@ -108,7 +111,11 @@ export function RoutePlanner({
               type="text"
               value={title}
               onChange={(e) => setTitle(e.target.value)}
-              placeholder="স্টপের কাজ (যেমন: ব্যাংক / বাজার)"
+              placeholder={pickText(
+                locale,
+                'স্টপের কাজ (যেমন: ব্যাংক / বাজার)',
+                'Stop label (e.g. Bank / Market)',
+              )}
               className="rm-input rounded-xl px-3.5 py-2 text-sm"
             />
             <div className="relative">
@@ -120,7 +127,7 @@ export function RoutePlanner({
                 type="text"
                 value={location}
                 onChange={(e) => setLocation(e.target.value)}
-                placeholder="জায়গার নাম / ঠিকানা"
+                placeholder={pickText(locale, 'জায়গার নাম / ঠিকানা', 'Place name or address')}
                 className="rm-input w-full rounded-xl py-2 pl-9 pr-3 text-sm"
               />
             </div>
@@ -131,7 +138,7 @@ export function RoutePlanner({
               type="text"
               value={note}
               onChange={(e) => setNote(e.target.value)}
-              placeholder="কী কী করতে হবে / নোট (ঐচ্ছিক)"
+              placeholder={pickText(locale, 'কী কী করতে হবে (ঐচ্ছিক)', 'Short note (optional)')}
               className="rm-input flex-1 rounded-xl px-3.5 py-2 text-xs"
             />
             <button
@@ -140,7 +147,7 @@ export function RoutePlanner({
               className="rm-btn-primary inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-semibold disabled:cursor-not-allowed disabled:opacity-45"
             >
               <Plus className="h-4 w-4" />
-              স্টপ যোগ করুন
+              {pickText(locale, 'স্টপ যোগ করুন', 'Add Stop')}
             </button>
           </div>
         </form>
@@ -152,14 +159,18 @@ export function RoutePlanner({
             className="rounded-2xl border border-dashed p-10 text-center text-sm"
             style={{ borderColor: 'var(--rm-line)', color: 'var(--rm-muted)' }}
           >
-            কোনো রুট স্টপ নেই। বাইরে বের হওয়ার কাজগুলো ধারাবাহিকভাবে যোগ করুন।
+            {pickText(
+              locale,
+              'কোনো রুট স্টপ নেই। বাইরে বের হওয়ার কাজগুলো ধারাবাহিকভাবে যোগ করুন।',
+              'No route stops yet. Add your errands in order.',
+            )}
           </div>
         ) : (
           stops.map((stop, index) => (
             <div
               key={stop.id}
-              className={`flex items-start justify-between gap-3 rounded-2xl border p-4 transition ${
-                stop.completed ? 'opacity-65' : 'rm-card'
+              className={`flex items-start justify-between gap-3 rounded-2xl border p-4 transition-all duration-200 ${
+                stop.completed ? 'opacity-65' : 'rm-card rm-card-interactive'
               }`}
               style={
                 stop.completed
@@ -171,7 +182,9 @@ export function RoutePlanner({
                 <button
                   type="button"
                   onClick={() => onToggleStop(stop.id)}
-                  className="font-mono-num mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full border text-xs font-bold transition"
+                  className={`rm-press font-mono-num mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full border text-xs font-bold ${
+                    stop.completed ? 'rm-pop' : ''
+                  }`}
                   style={
                     stop.completed
                       ? {
@@ -202,7 +215,7 @@ export function RoutePlanner({
                     href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(stop.location)}`}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="mt-2 inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] font-medium transition hover:opacity-85"
+                    className="rm-press mt-2 inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] font-medium hover:opacity-85"
                     style={{
                       backgroundColor: 'var(--rm-ochre-soft)',
                       borderColor: 'color-mix(in srgb, var(--rm-ochre) 35%, transparent)',
@@ -222,7 +235,7 @@ export function RoutePlanner({
                   onClick={() => onMoveStop(stop.id, 'up')}
                   disabled={index === 0}
                   aria-label="Move up"
-                  className="rounded-lg p-1.5 opacity-60 transition hover:opacity-100 disabled:opacity-25"
+                  className="rm-press rounded-lg p-1.5 opacity-60 hover:opacity-100 disabled:opacity-25"
                   style={{ color: 'var(--rm-ink)' }}
                 >
                   <ArrowUp className="h-4 w-4" />
@@ -232,7 +245,7 @@ export function RoutePlanner({
                   onClick={() => onMoveStop(stop.id, 'down')}
                   disabled={index === stops.length - 1}
                   aria-label="Move down"
-                  className="rounded-lg p-1.5 opacity-60 transition hover:opacity-100 disabled:opacity-25"
+                  className="rm-press rounded-lg p-1.5 opacity-60 hover:opacity-100 disabled:opacity-25"
                   style={{ color: 'var(--rm-ink)' }}
                 >
                   <ArrowDown className="h-4 w-4" />
@@ -241,7 +254,7 @@ export function RoutePlanner({
                   type="button"
                   onClick={() => onDeleteStop(stop.id)}
                   aria-label="Delete stop"
-                  className="rounded-lg p-1.5 opacity-60 transition hover:opacity-100"
+                  className="rm-press rounded-lg p-1.5 opacity-60 hover:opacity-100"
                   style={{ color: 'var(--rm-brand)' }}
                 >
                   <Trash2 className="h-4 w-4" />
