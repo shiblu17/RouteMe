@@ -106,18 +106,34 @@ export default {
           return json({ ok: true, service: 'routeme-api' });
         }
 
-        // App version metadata for daily in-app update checker
+        // App version metadata for daily in-app auto-update & silent OTA live sync
         if (url.pathname === '/api/app-version' && request.method === 'GET') {
+          let ota = null;
+          try {
+            const manifestRes = await env.ASSETS.fetch(
+              new Request(new URL('/ota/manifest.json', request.url)),
+            );
+            if (manifestRes.ok) {
+              ota = await manifestRes.json();
+            }
+          } catch {
+            ota = null;
+          }
+
+          const origin = url.origin;
           return json({
-            versionCode: 5,
-            versionName: '1.4',
+            versionCode: 6,
+            versionName: '1.5',
             downloadUrl:
               'https://github.com/shiblu17/RouteMe/releases/latest/download/RouteMe.apk',
+            webHash: ota?.webHash || null,
+            webBundleSize: ota?.size || null,
+            webBundleUrl: ota?.webHash ? `${origin}/ota/bundle.zip?v=${ota.webHash}` : null,
             notes: {
-              bn: 'মোরগের ডাক, অ্যাম্বুলেন্স সাইরেন, পুলিশ সাইরেন ও ট্রেনের হর্ন যুক্ত করা হয়েছে।',
-              en: 'Added Rooster Crow, Ambulance Siren, Police Siren, and Train Horn alarm sounds.',
+              bn: 'সাইলেন্ট অটো OTA আপডেট সিস্টেম যুক্ত হয়েছে — এখন থেকে অ্যাপ রি-ইনস্টল ছাড়াই নতুন ফিচার অটো সিঙ্ক হবে!',
+              en: 'Added silent auto OTA live updates — new features now sync automatically without reinstalling the APK!',
             },
-            updatedAt: '2026-12-27',
+            updatedAt: ota?.builtAt || '2026-12-27',
           });
         }
 

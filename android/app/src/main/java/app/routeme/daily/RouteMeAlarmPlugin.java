@@ -143,8 +143,8 @@ public class RouteMeAlarmPlugin extends Plugin {
     @PluginMethod
     public void getAppVersion(PluginCall call) {
         JSObject ret = new JSObject();
+        Context ctx = getContext();
         try {
-            Context ctx = getContext();
             PackageInfo info = ctx.getPackageManager().getPackageInfo(ctx.getPackageName(), 0);
             long code = Build.VERSION.SDK_INT >= Build.VERSION_CODES.P
                 ? info.getLongVersionCode()
@@ -155,7 +155,38 @@ public class RouteMeAlarmPlugin extends Plugin {
             ret.put("versionCode", 1);
             ret.put("versionName", "1.0");
         }
+        ret.put("webHash", OtaUpdateManager.getActiveWebHash(ctx));
         call.resolve(ret);
+    }
+
+    @PluginMethod
+    public void applyOtaUpdate(PluginCall call) {
+        String bundleUrl = call.getString("bundleUrl");
+        String webHash = call.getString("webHash", "");
+        if (bundleUrl == null || bundleUrl.isEmpty()) {
+            call.reject("Missing bundleUrl");
+            return;
+        }
+
+        Context ctx = getContext();
+        new Thread(() -> {
+            try {
+                String activePath = OtaUpdateManager.downloadAndApply(ctx, bundleUrl, webHash);
+                getActivity().runOnUiThread(() -> {
+                    JSObject ret = new JSObject();
+                    ret.put("ok", true);
+                    ret.put("webHash", webHash);
+                    ret.put("applied", true);
+                    call.resolve(ret);
+                    // Switch Capacitor WebView to the newly downloaded offline bundle
+                    if (getBridge() != null) {
+                        getBridge().setServerBasePath(activePath);
+                    }
+                });
+            } catch (Exception e) {
+                call.reject("OTA sync failed: " + e.getMessage());
+            }
+        }).start();
     }
 
     private void openExactAlarmSettingsIfNeeded(Context ctx) {

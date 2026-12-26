@@ -348,6 +348,15 @@ export function App() {
 
       const res = await checkForAppUpdate(false);
       if (!active || !res) return;
+      if (res.otaApplied) {
+        showToast(
+          pickText(
+            locale,
+            'নতুন ফিচার অটো সিঙ্ক হয়েছে!',
+            'New features synced automatically!',
+          ),
+        );
+      }
       if (res.updateAvailable) {
         setAvailableUpdate(res.latest);
         setUpdateBannerDismissed(res.dismissed);
@@ -368,7 +377,7 @@ export function App() {
       window.clearInterval(intervalId);
       document.removeEventListener('visibilitychange', onVisible);
     };
-  }, []);
+  }, [locale]);
 
   const handleManualUpdateCheck = async () => {
     setCheckingUpdate(true);
@@ -381,14 +390,24 @@ export function App() {
         return;
       }
       setInstalledVersionName(res.installedVersionName);
+      if (res.otaApplied) {
+        showToast(
+          pickText(
+            locale,
+            'নতুন আপডেট ডাউনলোড ও সিঙ্ক হয়েছে!',
+            'New update downloaded & synced!',
+          ),
+        );
+        return;
+      }
       if (res.updateAvailable) {
         setAvailableUpdate(res.latest);
         setUpdateBannerDismissed(false);
         showToast(
           pickText(
             locale,
-            `নতুন ভার্সন v${res.latest.versionName} পাওয়া গেছে!`,
-            `New version v${res.latest.versionName} available!`,
+            `নতুন নেটিভ APK v${res.latest.versionName} পাওয়া গেছে!`,
+            `New APK v${res.latest.versionName} available!`,
           ),
         );
       } else {

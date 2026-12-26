@@ -18,6 +18,13 @@ export interface AlarmPermissionStatus {
 export interface NativeAppVersion {
   versionCode: number;
   versionName: string;
+  webHash?: string;
+}
+
+export interface NativeOtaResult {
+  ok: boolean;
+  webHash?: string;
+  applied?: boolean;
 }
 
 interface RouteMeAlarmNative {
@@ -42,6 +49,7 @@ interface RouteMeAlarmNative {
   requestAlarmPermissions(): Promise<void>;
   openBatterySettings(): Promise<void>;
   getAppVersion(): Promise<NativeAppVersion>;
+  applyOtaUpdate(opts: { bundleUrl: string; webHash: string }): Promise<NativeOtaResult>;
   addListener(
     eventName: 'alarmTriggered',
     listenerFunc: (data: {
@@ -149,6 +157,18 @@ export async function getNativeAppVersion(): Promise<NativeAppVersion | null> {
   if (!isNativeAlarmSupported()) return null;
   try {
     return await NativePlugin.getAppVersion();
+  } catch {
+    return null;
+  }
+}
+
+export async function applyNativeOtaUpdate(
+  bundleUrl: string,
+  webHash: string,
+): Promise<NativeOtaResult | null> {
+  if (!isNativeAlarmSupported()) return null;
+  try {
+    return await NativePlugin.applyOtaUpdate({ bundleUrl, webHash });
   } catch {
     return null;
   }

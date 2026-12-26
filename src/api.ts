@@ -79,6 +79,9 @@ export interface RemoteAppVersion {
   versionCode: number;
   versionName: string;
   downloadUrl: string;
+  webHash?: string | null;
+  webBundleSize?: number | null;
+  webBundleUrl?: string | null;
   notes?: {
     bn?: string;
     en?: string;

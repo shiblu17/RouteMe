@@ -330,10 +330,14 @@ export function AccountModal({
                 {availableUpdate
                   ? pickText(
                       locale,
-                      `নতুন ভার্সন v${availableUpdate.versionName} পাওয়া গেছে`,
-                      `Update v${availableUpdate.versionName} available`,
+                      `নতুন নেটিভ APK v${availableUpdate.versionName} পাওয়া গেছে`,
+                      `New APK v${availableUpdate.versionName} available`,
                     )
-                  : pickText(locale, 'দিনে একবার অটো চেক হয়', 'Auto-checks once daily')}
+                  : pickText(
+                      locale,
+                      'দিনে একবার অটো সিঙ্ক ও OTA আপডেট হয়',
+                      'Auto-syncs OTA updates once daily',
+                    )}
               </p>
             </div>
             {availableUpdate ? (
@@ -344,7 +348,7 @@ export function AccountModal({
                 className="rm-btn-primary rm-press inline-flex shrink-0 items-center gap-1 rounded-lg px-2.5 py-1.5 text-[11px] font-bold"
               >
                 <Download className="h-3 w-3" />
-                {pickText(locale, 'আপডেট', 'Update')}
+                {pickText(locale, 'APK নিন', 'Get APK')}
               </a>
             ) : (
               <button
@@ -354,7 +358,9 @@ export function AccountModal({
                 className="rm-btn-secondary rm-press inline-flex shrink-0 items-center gap-1 rounded-lg px-2.5 py-1.5 text-[11px] font-semibold disabled:opacity-50"
               >
                 <RefreshCw className={`h-3 w-3 ${checkingUpdate ? 'animate-spin' : ''}`} />
-                {pickText(locale, 'চেক করুন', 'Check')}
+                {checkingUpdate
+                  ? pickText(locale, 'সিঙ্ক হচ্ছে', 'Syncing')
+                  : pickText(locale, 'আপডেট সিঙ্ক', 'Sync Update')}
               </button>
             )}
           </div>

@@ -1,5 +1,9 @@
 import { fetchLatestAppVersionApi, type RemoteAppVersion } from './api';
-import { getNativeAppVersion } from './nativeAlarm';
+import {
+  applyNativeOtaUpdate,
+  getNativeAppVersion,
+  isNativeAlarmSupported,
+} from './nativeAlarm';
 import { APK_DOWNLOAD_URL, APP_VERSION_CODE, APP_VERSION_NAME } from './version';
 
 const LAST_CHECKED_KEY = 'routeme.update.lastCheckedAt';
@@ -12,8 +16,11 @@ export const ONE_DAY_MS = 24 * 60 * 60 * 1000;
 export interface UpdateCheckResult {
   installedVersionCode: number;
   installedVersionName: string;
+  installedWebHash: string;
   latest: RemoteAppVersion;
-  updateAvailable: boolean;
+  updateAvailable: boolean; // Native APK update (requires reinstall)
+  otaAvailable: boolean; // Silent live web update (no reinstall)
+  otaApplied: boolean; // True when bundle was just downloaded & applied
   dismissed: boolean;
   checkedAt: number;
 }
@@ -58,12 +65,20 @@ export function dismissUpdateForToday(versionCode: number): void {
   safeSet(DISMISSED_AT_KEY, String(Date.now()));
 }
 
-export async function getInstalledVersion(): Promise<{ versionCode: number; versionName: string }> {
+export async function getInstalledVersion(): Promise<{
+  versionCode: number;
+  versionName: string;
+  webHash: string;
+}> {
   const native = await getNativeAppVersion();
   if (native && Number.isFinite(native.versionCode) && native.versionCode > 0) {
-    return native;
+    return {
+      versionCode: native.versionCode,
+      versionName: native.versionName,
+      webHash: native.webHash || '',
+    };
   }
-  return { versionCode: APP_VERSION_CODE, versionName: APP_VERSION_NAME };
+  return { versionCode: APP_VERSION_CODE, versionName: APP_VERSION_NAME, webHash: '' };
 }
 
 export function loadCachedUpdate(): RemoteAppVersion | null {
@@ -90,8 +105,11 @@ export async function checkForAppUpdate(force = false): Promise<UpdateCheckResul
       return {
         installedVersionCode: installed.versionCode,
         installedVersionName: installed.versionName,
+        installedWebHash: installed.webHash,
         latest: cached,
         updateAvailable: true,
+        otaAvailable: false,
+        otaApplied: false,
         dismissed: isVersionDismissedToday(cached.versionCode, now),
         checkedAt: getLastUpdateCheckAt() ?? now,
       };
@@ -105,6 +123,9 @@ export async function checkForAppUpdate(force = false): Promise<UpdateCheckResul
       versionCode: Number(remote.versionCode) || APP_VERSION_CODE,
       versionName: remote.versionName || APP_VERSION_NAME,
       downloadUrl: remote.downloadUrl || APK_DOWNLOAD_URL,
+      webHash: remote.webHash || null,
+      webBundleSize: remote.webBundleSize || null,
+      webBundleUrl: remote.webBundleUrl || null,
       notes: remote.notes,
       updatedAt: remote.updatedAt,
     };
@@ -112,11 +133,27 @@ export async function checkForAppUpdate(force = false): Promise<UpdateCheckResul
     safeSet(CACHED_UPDATE_KEY, JSON.stringify(normalized));
 
     const updateAvailable = normalized.versionCode > installed.versionCode;
+    const canSyncOta =
+      isNativeAlarmSupported() &&
+      Boolean(normalized.webHash) &&
+      Boolean(normalized.webBundleUrl) &&
+      normalized.versionCode <= installed.versionCode &&
+      normalized.webHash !== installed.webHash;
+
+    let otaApplied = false;
+    if (canSyncOta && normalized.webBundleUrl && normalized.webHash) {
+      const res = await applyNativeOtaUpdate(normalized.webBundleUrl, normalized.webHash);
+      otaApplied = Boolean(res?.applied);
+    }
+
     return {
       installedVersionCode: installed.versionCode,
       installedVersionName: installed.versionName,
+      installedWebHash: otaApplied ? normalized.webHash || '' : installed.webHash,
       latest: normalized,
       updateAvailable,
+      otaAvailable: canSyncOta,
+      otaApplied,
       dismissed: force ? false : isVersionDismissedToday(normalized.versionCode, now),
       checkedAt: now,
     };
