@@ -15,6 +15,11 @@ export interface AlarmPermissionStatus {
   exactAlarm: boolean;
 }
 
+export interface NativeAppVersion {
+  versionCode: number;
+  versionName: string;
+}
+
 interface RouteMeAlarmNative {
   scheduleAlarm(opts: {
     id: string;
@@ -36,6 +41,7 @@ interface RouteMeAlarmNative {
   getPermissionStatus(): Promise<AlarmPermissionStatus>;
   requestAlarmPermissions(): Promise<void>;
   openBatterySettings(): Promise<void>;
+  getAppVersion(): Promise<NativeAppVersion>;
   addListener(
     eventName: 'alarmTriggered',
     listenerFunc: (data: {
@@ -136,6 +142,15 @@ export async function openNativeBatterySettings(): Promise<void> {
     await NativePlugin.openBatterySettings();
   } catch {
     // Ignore
+  }
+}
+
+export async function getNativeAppVersion(): Promise<NativeAppVersion | null> {
+  if (!isNativeAlarmSupported()) return null;
+  try {
+    return await NativePlugin.getAppVersion();
+  } catch {
+    return null;
   }
 }
 

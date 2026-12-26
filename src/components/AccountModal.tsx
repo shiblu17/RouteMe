@@ -2,6 +2,7 @@ import {
   Clock,
   Cloud,
   CloudOff,
+  Download,
   LogOut,
   RefreshCw,
   ShieldCheck,
@@ -9,6 +10,7 @@ import {
   X,
 } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
+import type { RemoteAppVersion } from '../api';
 import { pickText } from '../i18n';
 import { isNativeAlarmSupported } from '../nativeAlarm';
 import type { AuthUser, ClockFormat, Locale } from '../types';
@@ -28,6 +30,10 @@ interface AccountModalProps {
   onSyncNow: () => Promise<void>;
   onChangeClockFormat: (format: ClockFormat) => void;
   onOpenPermissions: () => void;
+  installedVersionName: string;
+  availableUpdate: RemoteAppVersion | null;
+  checkingUpdate: boolean;
+  onCheckUpdate: () => Promise<void>;
 }
 
 export function AccountModal({
@@ -43,6 +49,10 @@ export function AccountModal({
   onSyncNow,
   onChangeClockFormat,
   onOpenPermissions,
+  installedVersionName,
+  availableUpdate,
+  checkingUpdate,
+  onCheckUpdate,
 }: AccountModalProps) {
   const [mode, setMode] = useState<'login' | 'signup'>('login');
   const [name, setName] = useState('');
@@ -301,6 +311,53 @@ export function AccountModal({
               {pickText(locale, 'অ্যালার্ম পারমিশন চেক করুন', 'Check Alarm Permissions')}
             </button>
           )}
+
+          <div
+            className="flex items-center justify-between gap-2 rounded-xl border px-3 py-2 text-xs"
+            style={{
+              backgroundColor: 'var(--rm-paper)',
+              borderColor: 'var(--rm-line)',
+            }}
+          >
+            <div className="min-w-0">
+              <p className="font-semibold">
+                {pickText(locale, 'অ্যাপ ভার্সন', 'App Version')}{' '}
+                <span className="font-mono-num" style={{ color: 'var(--rm-brand)' }}>
+                  v{installedVersionName}
+                </span>
+              </p>
+              <p className="text-[11px]" style={{ color: 'var(--rm-muted)' }}>
+                {availableUpdate
+                  ? pickText(
+                      locale,
+                      `নতুন ভার্সন v${availableUpdate.versionName} পাওয়া গেছে`,
+                      `Update v${availableUpdate.versionName} available`,
+                    )
+                  : pickText(locale, 'দিনে একবার অটো চেক হয়', 'Auto-checks once daily')}
+              </p>
+            </div>
+            {availableUpdate ? (
+              <a
+                href={availableUpdate.downloadUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="rm-btn-primary rm-press inline-flex shrink-0 items-center gap-1 rounded-lg px-2.5 py-1.5 text-[11px] font-bold"
+              >
+                <Download className="h-3 w-3" />
+                {pickText(locale, 'আপডেট', 'Update')}
+              </a>
+            ) : (
+              <button
+                type="button"
+                onClick={onCheckUpdate}
+                disabled={checkingUpdate}
+                className="rm-btn-secondary rm-press inline-flex shrink-0 items-center gap-1 rounded-lg px-2.5 py-1.5 text-[11px] font-semibold disabled:opacity-50"
+              >
+                <RefreshCw className={`h-3 w-3 ${checkingUpdate ? 'animate-spin' : ''}`} />
+                {pickText(locale, 'চেক করুন', 'Check')}
+              </button>
+            )}
+          </div>
 
           {user && (
             <button

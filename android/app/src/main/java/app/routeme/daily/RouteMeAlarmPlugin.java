@@ -4,6 +4,7 @@ import android.Manifest;
 import android.app.AlarmManager;
 import android.content.Context;
 import android.content.Intent;
+import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.os.Build;
@@ -137,6 +138,24 @@ public class RouteMeAlarmPlugin extends Plugin {
             getContext().startActivity(intent);
         } catch (Exception ignored) {}
         call.resolve();
+    }
+
+    @PluginMethod
+    public void getAppVersion(PluginCall call) {
+        JSObject ret = new JSObject();
+        try {
+            Context ctx = getContext();
+            PackageInfo info = ctx.getPackageManager().getPackageInfo(ctx.getPackageName(), 0);
+            long code = Build.VERSION.SDK_INT >= Build.VERSION_CODES.P
+                ? info.getLongVersionCode()
+                : info.versionCode;
+            ret.put("versionCode", (int) code);
+            ret.put("versionName", info.versionName != null ? info.versionName : "1.0");
+        } catch (Exception e) {
+            ret.put("versionCode", 1);
+            ret.put("versionName", "1.0");
+        }
+        call.resolve(ret);
     }
 
     private void openExactAlarmSettingsIfNeeded(Context ctx) {

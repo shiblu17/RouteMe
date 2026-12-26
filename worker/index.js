@@ -106,6 +106,21 @@ export default {
           return json({ ok: true, service: 'routeme-api' });
         }
 
+        // App version metadata for daily in-app update checker
+        if (url.pathname === '/api/app-version' && request.method === 'GET') {
+          return json({
+            versionCode: 3,
+            versionName: '1.2',
+            downloadUrl:
+              'https://github.com/shiblu17/RouteMe/releases/latest/download/RouteMe.apk',
+            notes: {
+              bn: 'প্রতিদিন অটো আপডেট চেকার ও নতুন আপডেট ব্যানার যুক্ত করা হয়েছে।',
+              en: 'Added daily automatic update checker and in-app update banner.',
+            },
+            updatedAt: '2026-12-27',
+          });
+        }
+
         // POST /api/auth/signup
         if (url.pathname === '/api/auth/signup' && request.method === 'POST') {
           const body = await request.json().catch(() => null);

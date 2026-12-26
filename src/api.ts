@@ -74,3 +74,18 @@ export function pushSyncApi(
     token,
   );
 }
+
+export interface RemoteAppVersion {
+  versionCode: number;
+  versionName: string;
+  downloadUrl: string;
+  notes?: {
+    bn?: string;
+    en?: string;
+  };
+  updatedAt?: string;
+}
+
+export function fetchLatestAppVersionApi(): Promise<RemoteAppVersion> {
+  return apiFetch<RemoteAppVersion>('/api/app-version', { method: 'GET' });
+}

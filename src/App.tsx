@@ -32,7 +32,15 @@ import { QuickAddForm } from './components/QuickAddForm';
 import { RoutePlanner } from './components/RoutePlanner';
 import { StudyTab } from './components/StudyTab';
 import { TaskCard } from './components/TaskCard';
-import { loginApi, logoutApi, pullSyncApi, pushSyncApi, signupApi } from './api';
+import { UpdateBanner } from './components/UpdateBanner';
+import {
+  loginApi,
+  logoutApi,
+  pullSyncApi,
+  pushSyncApi,
+  signupApi,
+  type RemoteAppVersion,
+} from './api';
 import { CATEGORIES, TIME_BLOCKS } from './constants';
 import { CATEGORY_LABELS, TAB_LABELS, TIME_BLOCK_LABELS, pickText } from './i18n';
 import {
@@ -45,6 +53,12 @@ import {
   testNativeAlarmSound,
 } from './nativeAlarm';
 import { triggerRingtoneBurst } from './ringtones';
+import {
+  checkForAppUpdate,
+  dismissUpdateForToday,
+  getInstalledVersion,
+} from './updateChecker';
+import { APP_VERSION_NAME } from './version';
 import {
   clearUserDataStorage,
   getLocalDateKey,
@@ -131,6 +145,12 @@ export function App() {
     () => isNativeAlarmSupported() && !loadOnboardingDone(),
   );
   const skipNextPushRef = useRef(false);
+
+  // Daily auto-update checker state
+  const [installedVersionName, setInstalledVersionName] = useState(APP_VERSION_NAME);
+  const [availableUpdate, setAvailableUpdate] = useState<RemoteAppVersion | null>(null);
+  const [updateBannerDismissed, setUpdateBannerDismissed] = useState(false);
+  const [checkingUpdate, setCheckingUpdate] = useState(false);
 
   const [selectedTimeBlock, setSelectedTimeBlock] = useState<TimeBlock | 'all'>('all');
   const [selectedCategory, setSelectedCategory] = useState<Category | 'all'>('all');
@@ -305,6 +325,74 @@ export function App() {
       }
     };
   }, []);
+
+  // Daily automatic update check (runs on launch, foreground resume, and hourly while open; fetches at most once every 24h)
+  useEffect(() => {
+    let active = true;
+    const runCheck = async () => {
+      const installed = await getInstalledVersion();
+      if (active) setInstalledVersionName(installed.versionName);
+
+      const res = await checkForAppUpdate(false);
+      if (!active || !res) return;
+      if (res.updateAvailable) {
+        setAvailableUpdate(res.latest);
+        setUpdateBannerDismissed(res.dismissed);
+      } else {
+        setAvailableUpdate(null);
+      }
+    };
+
+    runCheck();
+    const intervalId = window.setInterval(runCheck, 60 * 60 * 1000);
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') runCheck();
+    };
+    document.addEventListener('visibilitychange', onVisible);
+
+    return () => {
+      active = false;
+      window.clearInterval(intervalId);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
+  }, []);
+
+  const handleManualUpdateCheck = async () => {
+    setCheckingUpdate(true);
+    try {
+      const res = await checkForAppUpdate(true);
+      if (!res) {
+        showToast(
+          pickText(locale, 'আপডেট চেক করা যায়নি (ইন্টারনেট দেখুন)', 'Could not check for updates'),
+        );
+        return;
+      }
+      setInstalledVersionName(res.installedVersionName);
+      if (res.updateAvailable) {
+        setAvailableUpdate(res.latest);
+        setUpdateBannerDismissed(false);
+        showToast(
+          pickText(
+            locale,
+            `নতুন ভার্সন v${res.latest.versionName} পাওয়া গেছে!`,
+            `New version v${res.latest.versionName} available!`,
+          ),
+        );
+      } else {
+        setAvailableUpdate(null);
+        showToast(pickText(locale, 'আপনি সর্বশেষ ভার্সনে আছেন', 'You are up to date'));
+      }
+    } finally {
+      setCheckingUpdate(false);
+    }
+  };
+
+  const handleDismissUpdateBanner = () => {
+    if (availableUpdate) {
+      dismissUpdateForToday(availableUpdate.versionCode);
+    }
+    setUpdateBannerDismissed(true);
+  };
 
   useEffect(() => saveTasks(tasks), [tasks]);
   useEffect(() => saveHabits(habits), [habits]);
@@ -700,6 +788,15 @@ export function App() {
           onOpenAccount={() => setShowAccountModal(true)}
         />
 
+        {availableUpdate && !updateBannerDismissed && isNativeAlarmSupported() && (
+          <UpdateBanner
+            locale={locale}
+            installedVersionName={installedVersionName}
+            latest={availableUpdate}
+            onDismiss={handleDismissUpdateBanner}
+          />
+        )}
+
         {/* Editorial underline navigation (tablet/desktop) */}
         <nav
           aria-label="Primary sections"
@@ -1045,6 +1142,10 @@ export function App() {
           onSyncNow={handleSyncNow}
           onChangeClockFormat={setClockFormat}
           onOpenPermissions={() => setShowOnboarding(true)}
+          installedVersionName={installedVersionName}
+          availableUpdate={availableUpdate}
+          checkingUpdate={checkingUpdate}
+          onCheckUpdate={handleManualUpdateCheck}
         />
       )}
 
