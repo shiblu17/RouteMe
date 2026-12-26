@@ -10,6 +10,7 @@ import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.os.Build;
 import android.provider.Settings;
+import android.view.View;
 import android.view.WindowManager;
 import androidx.core.content.ContextCompat;
 import com.getcapacitor.JSObject;
@@ -223,12 +224,24 @@ public class RouteMeAlarmPlugin extends Plugin {
         boolean pinScreen = Boolean.TRUE.equals(call.getBoolean("pinScreen", false));
 
         getActivity().runOnUiThread(() -> {
-            // Keep screen awake during active Pomodoro session
+            MainActivity.focusLockActive = active;
+
+            // Keep screen awake + immersive fullscreen (hide status & nav bars) during Strict Focus
             try {
+                View decorView = getActivity().getWindow().getDecorView();
                 if (active) {
                     getActivity().getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+                    decorView.setSystemUiVisibility(
+                        View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+                            | View.SYSTEM_UI_FLAG_FULLSCREEN
+                            | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                            | View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                            | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                            | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+                    );
                 } else {
                     getActivity().getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+                    decorView.setSystemUiVisibility(View.SYSTEM_UI_FLAG_VISIBLE);
                 }
             } catch (Exception ignored) {}
 

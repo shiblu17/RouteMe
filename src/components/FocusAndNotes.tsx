@@ -1,13 +1,12 @@
 import {
   BellOff,
   Lock,
-  Pause,
+  PhoneCall,
   Play,
   RotateCcw,
   ShieldAlert,
   StickyNote,
   Timer,
-  Unlock,
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { pickText } from '../i18n';
@@ -18,6 +17,9 @@ import {
   setNativeFocusMode,
 } from '../nativeAlarm';
 import type { Locale } from '../types';
+
+const LOCK_END_KEY = 'routeme.focus.lockEndAt';
+const LOCK_DUR_KEY = 'routeme.focus.lockDurationSec';
 
 interface FocusAndNotesProps {
   locale: Locale;
@@ -31,8 +33,38 @@ interface FocusAndNotesProps {
 const PRESETS = [
   { id: 'focus', bn: '২৫ মি. ফোকাস', en: '25m Focus', seconds: 25 * 60 },
   { id: 'sprint', bn: '১৫ মি. স্প্রিন্ট', en: '15m Sprint', seconds: 15 * 60 },
+  { id: 'deep', bn: '৪৫ মি. ডিপ', en: '45m Deep', seconds: 45 * 60 },
   { id: 'break', bn: '৫ মি. বিরতি', en: '5m Break', seconds: 5 * 60 },
 ];
+
+function readSavedLock(): { endAt: number; durationSec: number } | null {
+  try {
+    const endAt = Number(localStorage.getItem(LOCK_END_KEY) || '0');
+    const durationSec = Number(localStorage.getItem(LOCK_DUR_KEY) || '0');
+    if (endAt > Date.now() && durationSec > 0) {
+      return { endAt, durationSec };
+    }
+    localStorage.removeItem(LOCK_END_KEY);
+    localStorage.removeItem(LOCK_DUR_KEY);
+  } catch {
+    // Ignore storage errors
+  }
+  return null;
+}
+
+function saveLock(endAt: number | null, durationSec = 0): void {
+  try {
+    if (endAt && durationSec > 0) {
+      localStorage.setItem(LOCK_END_KEY, String(endAt));
+      localStorage.setItem(LOCK_DUR_KEY, String(durationSec));
+    } else {
+      localStorage.removeItem(LOCK_END_KEY);
+      localStorage.removeItem(LOCK_DUR_KEY);
+    }
+  } catch {
+    // Ignore storage errors
+  }
+}
 
 export function FocusAndNotes({
   locale,
@@ -43,17 +75,22 @@ export function FocusAndNotes({
   onCompleteSession,
 }: FocusAndNotesProps) {
   const isNative = isNativeAlarmSupported();
-  const [durationSeconds, setDurationSeconds] = useState(25 * 60);
-  const [secondsLeft, setSecondsLeft] = useState(25 * 60);
-  const [isRunning, setIsRunning] = useState(false);
 
-  // Strict Focus Lock options
-  const [strictLock, setStrictLock] = useState(true);
+  const [initialLock] = useState(readSavedLock);
+  const [durationSeconds, setDurationSeconds] = useState(
+    initialLock ? initialLock.durationSec : 25 * 60,
+  );
+  const [lockEndAt, setLockEndAt] = useState<number | null>(initialLock ? initialLock.endAt : null);
+  const [secondsLeft, setSecondsLeft] = useState(() =>
+    initialLock ? Math.max(0, Math.ceil((initialLock.endAt - Date.now()) / 1000)) : 25 * 60,
+  );
+  const [isRunning, setIsRunning] = useState(Boolean(initialLock));
+
+  // Hard Focus Lock options
   const [autoDnd, setAutoDnd] = useState(true);
   const [pinScreen, setPinScreen] = useState(true);
   const [dndGranted, setDndGranted] = useState(false);
   const [distractions, setDistractions] = useState(0);
-  const [showExitConfirm, setShowExitConfirm] = useState(false);
 
   useEffect(() => {
     if (!isNative) return;
@@ -65,37 +102,40 @@ export function FocusAndNotes({
     return () => window.removeEventListener('focus', refresh);
   }, [isNative]);
 
-  // Countdown tick
+  // Exact wall-clock countdown tick (survives app switch / screen off)
   useEffect(() => {
-    if (!isRunning) return;
-    const interval = window.setInterval(() => {
-      setSecondsLeft((prev) => {
-        if (prev <= 1) {
-          setIsRunning(false);
-          if (durationSeconds >= 10 * 60) {
-            onCompleteSession(Math.round(durationSeconds / 60));
-          }
-          return 0;
+    if (!isRunning || !lockEndAt) return;
+    const tick = () => {
+      const left = Math.max(0, Math.ceil((lockEndAt - Date.now()) / 1000));
+      setSecondsLeft(left);
+      if (left <= 0) {
+        saveLock(null);
+        setLockEndAt(null);
+        setIsRunning(false);
+        if (durationSeconds >= 10 * 60) {
+          onCompleteSession(Math.round(durationSeconds / 60));
         }
-        return prev - 1;
-      });
-    }, 1000);
+      }
+    };
+    tick();
+    const interval = window.setInterval(tick, 500);
     return () => window.clearInterval(interval);
-  }, [isRunning, durationSeconds, onCompleteSession]);
+  }, [isRunning, lockEndAt, durationSeconds, onCompleteSession]);
 
-  // Sync native DND + Screen Pinning + Keep Screen On
+  // Sync native Hard Lock: Back block + Immersive Fullscreen + Screen Pinning + DND (Calls Allowed)
   useEffect(() => {
     if (!isNative) return;
-    const shouldLock = isRunning && strictLock;
-    setNativeFocusMode(shouldLock, autoDnd && dndGranted, pinScreen);
+    setNativeFocusMode(isRunning, autoDnd && dndGranted, pinScreen);
     return () => {
-      setNativeFocusMode(false, false, false);
+      if (!readSavedLock()) {
+        setNativeFocusMode(false, false, false);
+      }
     };
-  }, [isNative, isRunning, strictLock, autoDnd, dndGranted, pinScreen]);
+  }, [isNative, isRunning, autoDnd, dndGranted, pinScreen]);
 
-  // Distraction counter if user switches away during Strict Focus
+  // Track if user tried leaving the app during focus
   useEffect(() => {
-    if (!isRunning || !strictLock) return;
+    if (!isRunning) return;
     const onVisibility = () => {
       if (document.visibilityState === 'hidden') {
         setDistractions((c) => c + 1);
@@ -103,7 +143,7 @@ export function FocusAndNotes({
     };
     document.addEventListener('visibilitychange', onVisibility);
     return () => document.removeEventListener('visibilitychange', onVisibility);
-  }, [isRunning, strictLock]);
+  }, [isRunning]);
 
   const minutes = String(Math.floor(secondsLeft / 60)).padStart(2, '0');
   const seconds = String(secondsLeft % 60).padStart(2, '0');
@@ -114,29 +154,22 @@ export function FocusAndNotes({
   const dashOffset = circumference - progress * circumference;
 
   const selectPreset = (sec: number) => {
-    setIsRunning(false);
+    if (isRunning) return;
     setDurationSeconds(sec);
     setSecondsLeft(sec);
     setDistractions(0);
-    setShowExitConfirm(false);
   };
 
-  const handleStartToggle = () => {
-    if (!isRunning) {
-      if (secondsLeft === 0) {
-        setSecondsLeft(durationSeconds);
-      }
-      setDistractions(0);
-      setShowExitConfirm(false);
-      setIsRunning(true);
-    } else {
-      setIsRunning(false);
-    }
-  };
-
-  const handleUnlockExit = () => {
-    setIsRunning(false);
-    setShowExitConfirm(false);
+  const handleStartHardLock = () => {
+    if (isRunning) return;
+    const targetDur = secondsLeft > 0 ? secondsLeft : durationSeconds;
+    const endAt = Date.now() + targetDur * 1000;
+    setDurationSeconds(targetDur);
+    setSecondsLeft(targetDur);
+    setDistractions(0);
+    saveLock(endAt, targetDur);
+    setLockEndAt(endAt);
+    setIsRunning(true);
   };
 
   return (
@@ -169,8 +202,9 @@ export function FocusAndNotes({
                 <button
                   key={preset.id}
                   type="button"
+                  disabled={isRunning}
                   onClick={() => selectPreset(preset.seconds)}
-                  className="rm-press rounded-lg border px-2.5 py-1 text-xs font-semibold"
+                  className="rm-press rounded-lg border px-2.5 py-1 text-xs font-semibold disabled:opacity-50"
                   style={
                     active
                       ? {
@@ -191,33 +225,34 @@ export function FocusAndNotes({
             })}
           </div>
 
-          {/* Strict Focus & Phone Lock Options */}
+          {/* Hard Lock Warning & Native Options */}
           <div
             className="mt-4 space-y-2 rounded-xl border p-3 text-xs"
             style={{
-              backgroundColor: 'var(--rm-paper)',
-              borderColor: 'var(--rm-line)',
+              backgroundColor: 'var(--rm-brand-soft)',
+              borderColor: 'color-mix(in srgb, var(--rm-brand) 32%, transparent)',
             }}
           >
-            <label className="flex cursor-pointer items-center justify-between gap-2">
-              <span className="flex items-center gap-1.5 font-semibold">
-                <Lock className="h-3.5 w-3.5" style={{ color: 'var(--rm-brand)' }} />
-                {pickText(locale, 'স্ট্রিক্ট ফোকাস লক (ফুলস্ক্রিন)', 'Strict Focus Lock')}
-              </span>
-              <input
-                type="checkbox"
-                checked={strictLock}
-                onChange={(e) => setStrictLock(e.target.checked)}
-                className="h-4 w-4 rounded accent-[#C84B31]"
-              />
-            </label>
+            <div className="flex items-start gap-2">
+              <Lock className="mt-0.5 h-3.5 w-3.5 shrink-0" style={{ color: 'var(--rm-brand)' }} />
+              <p className="leading-snug">
+                <strong style={{ color: 'var(--rm-brand)' }}>
+                  {pickText(locale, 'নো-এক্সিট হার্ড লক:', 'No-Exit Hard Lock:')}
+                </strong>{' '}
+                {pickText(
+                  locale,
+                  'একবার শুরু করলে টাইমার শেষ না হওয়া পর্যন্ত অ্যাপের ভেতরে বা বাইরে বের হওয়ার কোনো বাটন থাকবে না। শুধু কল আসলে ধরা যাবে।',
+                  'Once started, there is no exit/pause button until the timer hits 00:00. Incoming calls remain allowed.',
+                )}
+              </p>
+            </div>
 
             {isNative && (
-              <>
+              <div className="space-y-1.5 border-t pt-2" style={{ borderColor: 'var(--rm-line)' }}>
                 <label className="flex cursor-pointer items-center justify-between gap-2">
                   <span className="flex items-center gap-1.5 font-medium">
                     <BellOff className="h-3.5 w-3.5" style={{ color: 'var(--rm-ochre)' }} />
-                    {pickText(locale, 'অটো Do Not Disturb (মিউট)', 'Auto Do Not Disturb')}
+                    {pickText(locale, 'অটো DND (শুধু কল চালু থাকবে)', 'Auto DND (Calls Allowed)')}
                   </span>
                   <input
                     type="checkbox"
@@ -255,16 +290,12 @@ export function FocusAndNotes({
                     className="h-4 w-4 rounded accent-[#C84B31]"
                   />
                 </label>
-              </>
+              </div>
             )}
           </div>
 
           <div className="my-5 flex flex-col items-center justify-center">
-            <div
-              className={`relative flex h-44 w-44 items-center justify-center rounded-full ${
-                isRunning ? 'rm-focus-pulse' : ''
-              }`}
-            >
+            <div className="relative flex h-44 w-44 items-center justify-center rounded-full">
               <svg className="h-44 w-44 -rotate-90" viewBox="0 0 176 176">
                 <circle
                   cx="88"
@@ -293,28 +324,21 @@ export function FocusAndNotes({
                 </span>
                 <span
                   className="mt-1 text-[10px] font-semibold uppercase tracking-widest"
-                  style={{ color: isRunning ? 'var(--rm-brand)' : 'var(--rm-muted)' }}
+                  style={{ color: secondsLeft === 0 ? 'var(--rm-pine)' : 'var(--rm-muted)' }}
                 >
                   {secondsLeft === 0
                     ? pickText(locale, 'সম্পন্ন', 'Done')
-                    : isRunning
-                      ? pickText(locale, 'চলছে', 'Focusing')
-                      : pickText(locale, 'প্রস্তুত', 'Ready')}
+                    : pickText(locale, 'প্রস্তুত', 'Ready')}
                 </span>
               </div>
             </div>
 
             {secondsLeft === 0 && (
               <p className="rm-pop mt-3 text-xs font-semibold" style={{ color: 'var(--rm-pine)' }}>
-                {pickText(locale, 'সময় শেষ! একটু বিরতি নিন।', 'Session complete! Take a quick break.')}
-              </p>
-            )}
-            {distractions > 0 && secondsLeft === 0 && (
-              <p className="mt-1 text-[11px] font-medium" style={{ color: 'var(--rm-ochre)' }}>
                 {pickText(
                   locale,
-                  `মনোযোগ ভেঙেছে: ${distractions} বার`,
-                  `Distractions logged: ${distractions}`,
+                  'অসাধারণ! সেশন শেষ — এখন স্ক্রিন আনলক হয়েছে।',
+                  'Session complete! Screen is now unlocked.',
                 )}
               </p>
             )}
@@ -323,17 +347,16 @@ export function FocusAndNotes({
           <div className="flex items-center justify-center gap-2">
             <button
               type="button"
-              onClick={handleStartToggle}
+              onClick={handleStartHardLock}
               className="rm-btn-primary inline-flex items-center gap-1.5 rounded-xl px-5 py-2.5 text-sm font-semibold"
             >
-              {isRunning ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4" />}
-              {isRunning ? pickText(locale, 'বিরতি', 'Pause') : pickText(locale, 'শুরু করুন', 'Start')}
+              <Play className="h-4 w-4" />
+              {pickText(locale, 'লক করে শুরু করুন', 'Lock & Start')}
             </button>
 
             <button
               type="button"
               onClick={() => {
-                setIsRunning(false);
                 setSecondsLeft(durationSeconds);
                 setDistractions(0);
               }}
@@ -372,24 +395,33 @@ export function FocusAndNotes({
         </div>
       </div>
 
-      {/* Fullscreen Distraction-Free Strict Focus Lock Overlay */}
-      {isRunning && strictLock && (
+      {/* UNBREAKABLE FULLSCREEN STRICT FOCUS LOCK (NO EXIT, NO PAUSE, NO RESET — CALLS ONLY) */}
+      {isRunning && (
         <div
-          className="fixed inset-0 z-50 flex flex-col items-center justify-between px-6 py-10 text-[#FFFDF9]"
-          style={{ backgroundColor: '#161412' }}
+          className="fixed inset-0 z-[9999] flex select-none flex-col items-center justify-between px-6 py-12 text-[#FFFDF9]"
+          style={{ backgroundColor: '#0F0E0D', touchAction: 'none' }}
         >
           <div className="flex flex-wrap items-center justify-center gap-2">
             <span
-              className="inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-bold"
-              style={{ backgroundColor: 'rgba(200,75,49,0.22)', color: '#F0A28E' }}
+              className="inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-bold tracking-wide"
+              style={{ backgroundColor: 'rgba(200,75,49,0.28)', color: '#F5B09E' }}
             >
               <Lock className="h-3.5 w-3.5" />
-              {pickText(locale, 'স্ট্রিক্ট ফোকাস মোড চালু', 'Strict Focus Lock Active')}
+              {pickText(locale, 'সম্পূর্ণ লক • বের হওয়া যাবে না', 'HARD LOCKED • NO EXIT')}
             </span>
+
+            <span
+              className="inline-flex items-center gap-1 rounded-full px-3 py-1.5 text-[11px] font-semibold"
+              style={{ backgroundColor: 'rgba(45,106,79,0.32)', color: '#A6DFC0' }}
+            >
+              <PhoneCall className="h-3 w-3" />
+              {pickText(locale, 'শুধু কল ধরা যাবে', 'Calls Only')}
+            </span>
+
             {isNative && autoDnd && dndGranted && (
               <span
-                className="inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-semibold"
-                style={{ backgroundColor: 'rgba(45,106,79,0.28)', color: '#9BD6B8' }}
+                className="inline-flex items-center gap-1 rounded-full px-3 py-1.5 text-[11px] font-semibold"
+                style={{ backgroundColor: 'rgba(180,105,14,0.3)', color: '#F3CB87' }}
               >
                 <BellOff className="h-3 w-3" />
                 {pickText(locale, 'DND মিউট', 'DND Muted')}
@@ -397,9 +429,9 @@ export function FocusAndNotes({
             )}
           </div>
 
-          <div className="flex flex-col items-center gap-5">
-            <div className="rm-focus-pulse relative flex h-60 w-60 items-center justify-center rounded-full">
-              <svg className="h-60 w-60 -rotate-90" viewBox="0 0 176 176">
+          <div className="flex flex-col items-center gap-6">
+            <div className="rm-focus-pulse relative flex h-64 w-64 items-center justify-center rounded-full">
+              <svg className="h-64 w-64 -rotate-90" viewBox="0 0 176 176">
                 <circle
                   cx="88"
                   cy="88"
@@ -418,70 +450,47 @@ export function FocusAndNotes({
                   strokeLinecap="round"
                   strokeDasharray={circumference}
                   strokeDashoffset={dashOffset}
-                  className="transition-all duration-700 ease-linear"
+                  className="transition-all duration-500 ease-linear"
                 />
               </svg>
               <div className="absolute inset-0 flex flex-col items-center justify-center">
-                <span className="font-mono-num text-5xl font-bold tracking-tight">
+                <span className="font-mono-num text-6xl font-bold tracking-tight">
                   {minutes}:{seconds}
                 </span>
                 <span className="mt-2 text-xs tracking-widest uppercase text-[#B9AFA2]">
-                  {pickText(locale, 'মনোযোগ ধরে রাখো', 'Stay Focused')}
+                  {pickText(locale, 'ফোকাস চলছে', 'Deep Focus')}
                 </span>
               </div>
             </div>
 
             {distractions > 0 ? (
               <p
-                className="inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold"
-                style={{ backgroundColor: 'rgba(180,105,14,0.28)', color: '#F3CB87' }}
+                className="inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold"
+                style={{ backgroundColor: 'rgba(180,105,14,0.3)', color: '#F3CB87' }}
               >
                 <ShieldAlert className="h-4 w-4" />
                 {pickText(
                   locale,
-                  `সতর্কতা! আপনি ${distractions} বার অ্যাপ থেকে বের হয়েছেন`,
-                  `Warning: you left the app ${distractions} time(s)`,
+                  `আপনি ${distractions} বার বের হওয়ার চেষ্টা করেছেন`,
+                  `Escape attempt detected: ${distractions}`,
                 )}
               </p>
             ) : (
-              <p className="max-w-xs text-center text-xs text-[#A8A095]">
+              <p className="max-w-xs text-center text-xs leading-relaxed text-[#A8A095]">
                 {pickText(
                   locale,
-                  'টাইমার শেষ না হওয়া পর্যন্ত অন্য অ্যাপে যাবেন না। নোটিফিকেশন বিরক্ত করবে না।',
-                  'Stay on this screen until the timer finishes. Distractions are locked out.',
+                  'টাইমার ০০:০০ না হওয়া পর্যন্ত এই স্ক্রিন থেকে বের হওয়া যাবে না। মনোযোগ দিয়ে কাজ শেষ করুন।',
+                  'This screen unlocks automatically at 00:00. Stay locked in and finish strong.',
                 )}
               </p>
             )}
           </div>
 
-          <div className="w-full max-w-xs">
-            {showExitConfirm ? (
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => setShowExitConfirm(false)}
-                  className="flex-1 rounded-xl border border-white/20 py-2.5 text-xs font-bold text-[#FFFDF9]"
-                >
-                  {pickText(locale, 'চালিয়ে যাই', 'Keep Focusing')}
-                </button>
-                <button
-                  type="button"
-                  onClick={handleUnlockExit}
-                  className="flex-1 rounded-xl py-2.5 text-xs font-bold text-[#FFFDF9]"
-                  style={{ backgroundColor: '#C84B31' }}
-                >
-                  {pickText(locale, 'আনলক করুন', 'Unlock Now')}
-                </button>
-              </div>
-            ) : (
-              <button
-                type="button"
-                onClick={() => setShowExitConfirm(true)}
-                className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-white/20 bg-white/5 py-2.5 text-xs font-semibold text-[#D6CEC2] hover:bg-white/10"
-              >
-                <Unlock className="h-3.5 w-3.5" />
-                {pickText(locale, 'আগে বন্ধ করুন', 'Exit Focus Early')}
-              </button>
+          <div className="text-center text-[11px] font-medium tracking-wide text-[#7E766C]">
+            {pickText(
+              locale,
+              'অটোমেটিক আনলক হবে সময় শেষ হলেই',
+              'Unlocks automatically when timer completes',
             )}
           </div>
         </div>

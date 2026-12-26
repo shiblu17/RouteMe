@@ -137,7 +137,15 @@ interface ToastState {
 }
 
 export function App() {
-  const [activeTab, setActiveTab] = useState<ActiveTab>('tasks');
+  const [activeTab, setActiveTab] = useState<ActiveTab>(() => {
+    try {
+      const endAt = Number(localStorage.getItem('routeme.focus.lockEndAt') || '0');
+      if (endAt > Date.now()) return 'focus';
+    } catch {
+      // Ignore
+    }
+    return 'tasks';
+  });
   const [tasks, setTasks] = useState<Task[]>(loadTasks);
   const [habits, setHabits] = useState<Habit[]>(loadHabits);
   const [routeStops, setRouteStops] = useState<RouteStop[]>(loadRouteStops);

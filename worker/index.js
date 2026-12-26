@@ -122,16 +122,16 @@ export default {
 
           const origin = url.origin;
           return json({
-            versionCode: 7,
-            versionName: '1.6',
+            versionCode: 8,
+            versionName: '1.7',
             downloadUrl:
               'https://github.com/shiblu17/RouteMe/releases/latest/download/RouteMe.apk',
             webHash: ota?.webHash || null,
             webBundleSize: ota?.size || null,
             webBundleUrl: ota?.webHash ? `${origin}/ota/bundle.zip?v=${ota.webHash}` : null,
             notes: {
-              bn: 'স্ট্রিক্ট ফোকাস লক, অটো Do Not Disturb (DND) ও Android স্ক্রিন পিনিং যুক্ত করা হয়েছে।',
-              en: 'Added Strict Focus Lock, Auto Do Not Disturb (DND), and Android Screen Pinning.',
+              bn: 'নো-এক্সিট হার্ড ফোকাস লক (v1.7): ব্যাক বাটন ব্লক, ইমার্সিভ ফুলস্ক্রিন, কোনো এক্সিট বাটন নেই — শুধু কল ধরা যাবে।',
+              en: 'No-Exit Hard Focus Lock (v1.7): Back button blocked, immersive fullscreen, zero exit button — incoming calls allowed.',
             },
             updatedAt: ota?.builtAt || '2026-12-27',
           });
