@@ -1,5 +1,5 @@
 import { Capacitor, registerPlugin, type PluginListenerHandle } from '@capacitor/core';
-import type { AlarmChallengeType, AlarmItem } from './types';
+import type { AlarmChallengeType, AlarmItem, AlarmRingtone } from './types';
 
 export interface ActiveNativeAlarm {
   active: boolean;
@@ -7,6 +7,7 @@ export interface ActiveNativeAlarm {
   label?: string;
   time?: string;
   challengeType?: AlarmChallengeType;
+  ringtone?: AlarmRingtone;
 }
 
 export interface AlarmPermissionStatus {
@@ -20,6 +21,7 @@ interface RouteMeAlarmNative {
     label: string;
     time: string;
     challengeType: AlarmChallengeType;
+    ringtone: AlarmRingtone;
   }): Promise<void>;
   cancelAlarm(opts: { id: string }): Promise<void>;
   stopRinging(): Promise<void>;
@@ -28,6 +30,7 @@ interface RouteMeAlarmNative {
     label: string;
     time: string;
     challengeType: AlarmChallengeType;
+    ringtone: AlarmRingtone;
   }): Promise<void>;
   getActiveAlarm(): Promise<ActiveNativeAlarm>;
   getPermissionStatus(): Promise<AlarmPermissionStatus>;
@@ -57,6 +60,7 @@ export async function syncNativeAlarm(alarm: AlarmItem): Promise<void> {
         label: alarm.label,
         time: alarm.time,
         challengeType: alarm.challengeType,
+        ringtone: alarm.ringtone ?? 'classic',
       });
     } else {
       await NativePlugin.cancelAlarm({ id: alarm.id });
@@ -92,6 +96,7 @@ export async function testNativeAlarmSound(alarm: AlarmItem): Promise<void> {
       label: alarm.label,
       time: alarm.time,
       challengeType: alarm.challengeType,
+      ringtone: alarm.ringtone ?? 'classic',
     });
   } catch {
     // Ignore

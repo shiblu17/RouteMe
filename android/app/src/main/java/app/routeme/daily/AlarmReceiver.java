@@ -29,6 +29,7 @@ public class AlarmReceiver extends BroadcastReceiver {
     public static final String EXTRA_LABEL = "alarm_label";
     public static final String EXTRA_TIME = "alarm_time";
     public static final String EXTRA_CHALLENGE = "alarm_challenge";
+    public static final String EXTRA_RINGTONE = "alarm_ringtone";
 
     private static MediaPlayer mediaPlayer;
     private static Vibrator activeVibrator;
@@ -36,6 +37,7 @@ public class AlarmReceiver extends BroadcastReceiver {
     private static String currentRingingLabel = null;
     private static String currentRingingTime = null;
     private static String currentRingingChallenge = null;
+    private static String currentRingingRingtone = null;
 
     public static boolean isRinging() {
         return currentRingingId != null;
@@ -55,6 +57,43 @@ public class AlarmReceiver extends BroadcastReceiver {
 
     public static String getCurrentRingingChallenge() {
         return currentRingingChallenge;
+    }
+
+    public static String getCurrentRingingRingtone() {
+        return currentRingingRingtone;
+    }
+
+    private static Uri resolveRingtoneUri(Context context, String ringtoneKey) {
+        if (ringtoneKey != null) {
+            int rawRes = 0;
+            switch (ringtoneKey) {
+                case "classic":
+                    rawRes = R.raw.alarm_classic;
+                    break;
+                case "siren":
+                    rawRes = R.raw.alarm_siren;
+                    break;
+                case "radar":
+                    rawRes = R.raw.alarm_radar;
+                    break;
+                case "chime":
+                    rawRes = R.raw.alarm_chime;
+                    break;
+                case "bell":
+                    rawRes = R.raw.alarm_bell;
+                    break;
+                default:
+                    rawRes = 0;
+                    break;
+            }
+            if (rawRes != 0) {
+                return Uri.parse("android.resource://" + context.getPackageName() + "/" + rawRes);
+            }
+        }
+        Uri alarmUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM);
+        if (alarmUri == null) alarmUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE);
+        if (alarmUri == null) alarmUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION);
+        return alarmUri;
     }
 
     public static void ensureChannel(Context context) {
@@ -78,7 +117,7 @@ public class AlarmReceiver extends BroadcastReceiver {
         }
     }
 
-    public static void startRinging(Context context, String id, String label, String time, String challenge) {
+    public static void startRinging(Context context, String id, String label, String time, String challenge, String ringtone) {
         stopRinging(context);
         ensureChannel(context);
 
@@ -86,6 +125,7 @@ public class AlarmReceiver extends BroadcastReceiver {
         currentRingingLabel = label != null ? label : "RouteMe Alarm";
         currentRingingTime = time != null ? time : "";
         currentRingingChallenge = challenge != null ? challenge : "math";
+        currentRingingRingtone = ringtone != null ? ringtone : "classic";
 
         // Wake screen briefly
         try {
@@ -99,15 +139,9 @@ public class AlarmReceiver extends BroadcastReceiver {
             }
         } catch (Exception ignored) {}
 
-        // Play default system alarm ringtone on ALARM audio stream
+        // Play selected built-in or system alarm ringtone on ALARM audio stream
         try {
-            Uri alarmUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM);
-            if (alarmUri == null) {
-                alarmUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE);
-            }
-            if (alarmUri == null) {
-                alarmUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION);
-            }
+            Uri alarmUri = resolveRingtoneUri(context, currentRingingRingtone);
 
             if (alarmUri != null) {
                 MediaPlayer mp = new MediaPlayer();
@@ -153,6 +187,7 @@ public class AlarmReceiver extends BroadcastReceiver {
             openIntent.putExtra(EXTRA_LABEL, currentRingingLabel);
             openIntent.putExtra(EXTRA_TIME, currentRingingTime);
             openIntent.putExtra(EXTRA_CHALLENGE, currentRingingChallenge);
+            openIntent.putExtra(EXTRA_RINGTONE, currentRingingRingtone);
 
             int piFlags = PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE;
             PendingIntent fullScreenPi = PendingIntent.getActivity(context, NOTIFICATION_ID, openIntent, piFlags);
@@ -181,6 +216,7 @@ public class AlarmReceiver extends BroadcastReceiver {
         currentRingingLabel = null;
         currentRingingTime = null;
         currentRingingChallenge = null;
+        currentRingingRingtone = null;
 
         if (mediaPlayer != null) {
             try {
@@ -205,7 +241,7 @@ public class AlarmReceiver extends BroadcastReceiver {
         } catch (Exception ignored) {}
     }
 
-    public static void scheduleNext(Context context, String id, String label, String time, String challenge) {
+    public static void scheduleNext(Context context, String id, String label, String time, String challenge, String ringtone) {
         if (time == null || !time.contains(":")) return;
         String[] parts = time.split(":");
         int hour = Integer.parseInt(parts[0]);
@@ -226,6 +262,7 @@ public class AlarmReceiver extends BroadcastReceiver {
         intent.putExtra(EXTRA_LABEL, label);
         intent.putExtra(EXTRA_TIME, time);
         intent.putExtra(EXTRA_CHALLENGE, challenge);
+        intent.putExtra(EXTRA_RINGTONE, ringtone != null ? ringtone : "classic");
 
         int reqCode = Math.abs(id.hashCode());
         int flags = PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE;
@@ -262,15 +299,16 @@ public class AlarmReceiver extends BroadcastReceiver {
         String label = intent.getStringExtra(EXTRA_LABEL);
         String time = intent.getStringExtra(EXTRA_TIME);
         String challenge = intent.getStringExtra(EXTRA_CHALLENGE);
+        String ringtone = intent.getStringExtra(EXTRA_RINGTONE);
 
         if (id == null) id = "default";
 
         // Start ringing immediately
-        startRinging(context, id, label, time, challenge);
+        startRinging(context, id, label, time, challenge, ringtone);
 
         // Reschedule for tomorrow
         if (time != null) {
-            scheduleNext(context, id, label, time, challenge);
+            scheduleNext(context, id, label, time, challenge, ringtone);
         }
     }
 }

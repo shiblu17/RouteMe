@@ -35,12 +35,15 @@ export interface RouteStop {
 
 export type AlarmChallengeType = 'math' | 'quiz' | 'riddle';
 
+export type AlarmRingtone = 'classic' | 'siren' | 'radar' | 'chime' | 'bell' | 'system';
+
 export interface AlarmItem {
   id: string;
   label: string;
   time: string; // HH:MM (24-hour)
   enabled: boolean;
   challengeType: AlarmChallengeType;
+  ringtone?: AlarmRingtone;
   lastTriggeredDate?: string | null;
   solvedCount: number;
 }

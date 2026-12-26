@@ -3,6 +3,8 @@ import {
   Brain,
   Calculator,
   HelpCircle,
+  Music,
+  Play,
   Plus,
   ShieldAlert,
   ShieldCheck,
@@ -17,7 +19,8 @@ import {
   requestNativeAlarmPermissions,
   type AlarmPermissionStatus,
 } from '../nativeAlarm';
-import type { AlarmChallengeType, AlarmItem, Locale } from '../types';
+import { RINGTONES, getRingtoneLabel, previewRingtone } from '../ringtones';
+import type { AlarmChallengeType, AlarmItem, AlarmRingtone, Locale } from '../types';
 
 interface AlarmTabProps {
   alarms: AlarmItem[];
@@ -59,6 +62,7 @@ export function AlarmTab({
   const [label, setLabel] = useState('');
   const [time, setTime] = useState('06:30');
   const [challengeType, setChallengeType] = useState<AlarmChallengeType>('math');
+  const [ringtone, setRingtone] = useState<AlarmRingtone>('classic');
   const [perms, setPerms] = useState<AlarmPermissionStatus>({
     notifications: true,
     exactAlarm: true,
@@ -82,7 +86,7 @@ export function AlarmTab({
   const handleSubmitNew = (e: FormEvent) => {
     e.preventDefault();
     const trimmed = label.trim() || pickText(locale, 'ঘুম থেকে ওঠার অ্যালার্ম', 'Wake-up alarm');
-    onAddAlarm({ label: trimmed, time, enabled: true, challengeType });
+    onAddAlarm({ label: trimmed, time, enabled: true, challengeType, ringtone });
     setLabel('');
   };
 
@@ -204,13 +208,40 @@ export function AlarmTab({
           </select>
         </div>
 
-        <button
-          type="submit"
-          className="rm-btn-primary inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-semibold"
-        >
-          <Plus className="h-4 w-4" />
-          {pickText(locale, 'অ্যালার্ম সেট করুন', 'Set Alarm')}
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-1 items-center gap-1.5">
+            <Music className="h-3.5 w-3.5 shrink-0" style={{ color: 'var(--rm-ochre)' }} />
+            <select
+              value={ringtone}
+              onChange={(e) => setRingtone(e.target.value as AlarmRingtone)}
+              aria-label="Alarm ringtone"
+              className="rm-input flex-1 rounded-xl px-3 py-2 text-xs font-semibold"
+            >
+              {RINGTONES.map((r) => (
+                <option key={r.id} value={r.id}>
+                  {locale === 'en' ? r.en : r.bn}
+                </option>
+              ))}
+            </select>
+            <button
+              type="button"
+              onClick={() => previewRingtone(ringtone)}
+              title={pickText(locale, 'সাউন্ড শুনে দেখুন', 'Preview sound')}
+              className="rm-btn-secondary rm-press inline-flex items-center gap-1 rounded-xl px-3 py-2 text-xs font-semibold"
+            >
+              <Play className="h-3.5 w-3.5" style={{ color: 'var(--rm-ochre)' }} />
+              <span className="hidden sm:inline">{pickText(locale, 'শুনুন', 'Play')}</span>
+            </button>
+          </div>
+
+          <button
+            type="submit"
+            className="rm-btn-primary inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-semibold"
+          >
+            <Plus className="h-4 w-4" />
+            {pickText(locale, 'অ্যালার্ম সেট করুন', 'Set Alarm')}
+          </button>
+        </div>
       </form>
 
       <div className="space-y-2.5">
@@ -258,6 +289,17 @@ export function AlarmTab({
                       }}
                     >
                       {challengeLabel(alarm.challengeType)}
+                    </span>
+                    <span
+                      className="inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] font-medium"
+                      style={{
+                        backgroundColor: 'var(--rm-ochre-soft)',
+                        borderColor: 'color-mix(in srgb, var(--rm-ochre) 30%, transparent)',
+                        color: 'var(--rm-ochre)',
+                      }}
+                    >
+                      <Music className="h-2.5 w-2.5" />
+                      {getRingtoneLabel(alarm.ringtone, locale)}
                     </span>
                   </div>
                   <p className="text-xs" style={{ color: 'var(--rm-muted)' }}>

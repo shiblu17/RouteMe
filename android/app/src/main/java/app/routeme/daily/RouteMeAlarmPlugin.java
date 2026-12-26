@@ -31,6 +31,7 @@ public class RouteMeAlarmPlugin extends Plugin {
         String label = call.getString("label", "RouteMe Alarm");
         String time = call.getString("time");
         String challenge = call.getString("challengeType", "math");
+        String ringtone = call.getString("ringtone", "classic");
 
         if (id == null || time == null) {
             call.reject("Missing id or time");
@@ -38,7 +39,7 @@ public class RouteMeAlarmPlugin extends Plugin {
         }
 
         try {
-            AlarmReceiver.scheduleNext(getContext(), id, label, time, challenge);
+            AlarmReceiver.scheduleNext(getContext(), id, label, time, challenge, ringtone);
             call.resolve();
         } catch (Exception e) {
             call.reject("Failed to schedule alarm: " + e.getMessage());
@@ -66,7 +67,8 @@ public class RouteMeAlarmPlugin extends Plugin {
         String label = call.getString("label", "Test Alarm");
         String time = call.getString("time", "");
         String challenge = call.getString("challengeType", "math");
-        AlarmReceiver.startRinging(getContext(), id, label, time, challenge);
+        String ringtone = call.getString("ringtone", "classic");
+        AlarmReceiver.startRinging(getContext(), id, label, time, challenge, ringtone);
         call.resolve();
     }
 
@@ -79,6 +81,7 @@ public class RouteMeAlarmPlugin extends Plugin {
             ret.put("label", AlarmReceiver.getCurrentRingingLabel());
             ret.put("time", AlarmReceiver.getCurrentRingingTime());
             ret.put("challengeType", AlarmReceiver.getCurrentRingingChallenge());
+            ret.put("ringtone", AlarmReceiver.getCurrentRingingRingtone());
         } else {
             ret.put("active", false);
         }
@@ -159,6 +162,7 @@ public class RouteMeAlarmPlugin extends Plugin {
             data.put("label", intent.getStringExtra(AlarmReceiver.EXTRA_LABEL));
             data.put("time", intent.getStringExtra(AlarmReceiver.EXTRA_TIME));
             data.put("challengeType", intent.getStringExtra(AlarmReceiver.EXTRA_CHALLENGE));
+            data.put("ringtone", intent.getStringExtra(AlarmReceiver.EXTRA_RINGTONE));
             notifyListeners("alarmTriggered", data, true);
         }
     }

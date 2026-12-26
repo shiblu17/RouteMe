@@ -44,6 +44,7 @@ import {
   syncNativeAlarm,
   testNativeAlarmSound,
 } from './nativeAlarm';
+import { triggerRingtoneBurst } from './ringtones';
 import {
   clearUserDataStorage,
   getLocalDateKey,
@@ -76,6 +77,7 @@ import {
 import type {
   ActiveTab,
   AlarmItem,
+  AlarmRingtone,
   AuthUser,
   Category,
   ClockFormat,
@@ -160,42 +162,34 @@ export function App() {
     }
   }, []);
 
-  const startWebAlarmSound = useCallback(() => {
-    stopWebAlarmSound();
-    try {
-      const AudioCtx =
-        window.AudioContext ||
-        (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-      const ctx = new AudioCtx();
-      audioCtxRef.current = ctx;
+  const startWebAlarmSound = useCallback(
+    (ringtone: AlarmRingtone = 'classic') => {
+      stopWebAlarmSound();
+      try {
+        const AudioCtx =
+          window.AudioContext ||
+          (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+        const ctx = new AudioCtx();
+        audioCtxRef.current = ctx;
 
-      const beep = () => {
-        if (ctx.state === 'suspended') {
-          ctx.resume().catch(() => {});
-        }
-        const osc = ctx.createOscillator();
-        const gain = ctx.createGain();
-        osc.type = 'square';
-        osc.frequency.setValueAtTime(880, ctx.currentTime);
-        gain.gain.setValueAtTime(0.18, ctx.currentTime);
-        gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.35);
-        osc.connect(gain);
-        gain.connect(ctx.destination);
-        osc.start();
-        osc.stop(ctx.currentTime + 0.35);
-        try {
-          navigator.vibrate?.([400, 200, 400]);
-        } catch {
-          // Ignore
-        }
-      };
+        const playLoop = () => {
+          triggerRingtoneBurst(ctx, ringtone);
+          try {
+            navigator.vibrate?.([400, 200, 400]);
+          } catch {
+            // Ignore
+          }
+        };
 
-      beep();
-      beepTimerRef.current = window.setInterval(beep, 700);
-    } catch {
-      // Browser may block autoplay before interaction
-    }
-  }, [stopWebAlarmSound]);
+        playLoop();
+        const intervalMs = ringtone === 'chime' ? 1800 : ringtone === 'siren' ? 1350 : 1200;
+        beepTimerRef.current = window.setInterval(playLoop, intervalMs);
+      } catch {
+        // Browser may block autoplay before interaction
+      }
+    },
+    [stopWebAlarmSound],
+  );
 
   const triggerAlarm = useCallback(
     (alarm: AlarmItem, useNativeSound = false) => {
@@ -206,7 +200,7 @@ export function App() {
           testNativeAlarmSound(alarm);
         }
       } else {
-        startWebAlarmSound();
+        startWebAlarmSound(alarm.ringtone ?? 'classic');
       }
     },
     [locale, startWebAlarmSound],
