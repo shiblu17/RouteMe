@@ -3,6 +3,5 @@
     <color name="colorPrimary">#C84B31</color>
     <color name="colorPrimaryDark">#A33B25</color>
     <color name="colorAccent">#2D5A43</color>
-    <color name="ic_launcher_background">#C84B31</color>
     <color name="windowBackground">#F7F4EE</color>
 </resources>
