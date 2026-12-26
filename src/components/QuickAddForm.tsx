@@ -1,8 +1,8 @@
-import { ChevronDown, ChevronUp, MapPin, Plus, Star } from 'lucide-react';
+import { ChevronDown, ChevronUp, MapPin, Plus, Repeat, Star } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 import { CATEGORIES, PRIORITIES, TIME_BLOCKS } from '../constants';
 import { CATEGORY_LABELS, PRIORITY_LABELS, TIME_BLOCK_LABELS, pickText } from '../i18n';
-import type { Category, Locale, Priority, Task, TimeBlock } from '../types';
+import type { Category, Locale, Priority, Task, TaskRecurrence, TimeBlock } from '../types';
 
 interface QuickAddFormProps {
   locale: Locale;
@@ -18,6 +18,7 @@ export function QuickAddForm({ locale, onAddTask, topPriorityCount }: QuickAddFo
   const [isTopPriority, setIsTopPriority] = useState(false);
   const [location, setLocation] = useState('');
   const [notes, setNotes] = useState('');
+  const [recurrence, setRecurrence] = useState<TaskRecurrence>('none');
   const [showOptions, setShowOptions] = useState(false);
 
   const handleSubmit = (e: FormEvent) => {
@@ -33,11 +34,13 @@ export function QuickAddForm({ locale, onAddTask, topPriorityCount }: QuickAddFo
       isTopPriority,
       location: location.trim() || undefined,
       notes: notes.trim() || undefined,
+      recurrence: recurrence === 'none' ? undefined : recurrence,
     });
 
     setTitle('');
     setLocation('');
     setNotes('');
+    setRecurrence('none');
     setIsTopPriority(false);
   };
 
@@ -166,22 +169,38 @@ export function QuickAddForm({ locale, onAddTask, topPriorityCount }: QuickAddFo
             />
           </div>
 
-          <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-medium">
-            <input
-              type="checkbox"
-              checked={isTopPriority}
-              disabled={!isTopPriority && topPriorityCount >= 3}
-              onChange={(e) => setIsTopPriority(e.target.checked)}
-              className="h-4 w-4 rounded accent-[#C84B31]"
-            />
-            <Star className="h-3.5 w-3.5" style={{ color: 'var(--rm-ochre)' }} />
-            <span>{pickText(locale, 'আজকের Top 3 Priority-তে পিন করুন', 'Pin to today’s Top 3')}</span>
-            {topPriorityCount >= 3 && !isTopPriority && (
-              <span className="text-[11px]" style={{ color: 'var(--rm-muted)' }}>
-                {pickText(locale, '(সর্বোচ্চ ৩টি পূর্ণ)', '(max 3 pinned)')}
-              </span>
-            )}
-          </label>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-medium">
+              <input
+                type="checkbox"
+                checked={isTopPriority}
+                disabled={!isTopPriority && topPriorityCount >= 3}
+                onChange={(e) => setIsTopPriority(e.target.checked)}
+                className="h-4 w-4 rounded accent-[#C84B31]"
+              />
+              <Star className="h-3.5 w-3.5" style={{ color: 'var(--rm-ochre)' }} />
+              <span>{pickText(locale, 'আজকের Top 3 Priority-তে পিন করুন', 'Pin to today’s Top 3')}</span>
+              {topPriorityCount >= 3 && !isTopPriority && (
+                <span className="text-[11px]" style={{ color: 'var(--rm-muted)' }}>
+                  {pickText(locale, '(সর্বোচ্চ ৩টি পূর্ণ)', '(max 3 pinned)')}
+                </span>
+              )}
+            </label>
+
+            <div className="flex items-center gap-1.5 text-xs">
+              <Repeat className="h-3.5 w-3.5" style={{ color: 'var(--rm-pine)' }} />
+              <select
+                value={recurrence}
+                onChange={(e) => setRecurrence(e.target.value as TaskRecurrence)}
+                aria-label="Task recurrence"
+                className="rm-input rounded-lg px-2.5 py-1.5 text-xs font-medium"
+              >
+                <option value="none">{pickText(locale, 'একবারই', 'Once')}</option>
+                <option value="daily">{pickText(locale, 'প্রতিদিন রিপিট', 'Repeat Daily')}</option>
+                <option value="weekly">{pickText(locale, 'সাপ্তাহিক রিপিট', 'Repeat Weekly')}</option>
+              </select>
+            </div>
+          </div>
         </div>
       )}
     </form>

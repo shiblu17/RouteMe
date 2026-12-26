@@ -6,6 +6,7 @@ import {
   Music,
   Play,
   Plus,
+  Repeat,
   ShieldAlert,
   ShieldCheck,
   Trash2,
@@ -20,7 +21,32 @@ import {
   type AlarmPermissionStatus,
 } from '../nativeAlarm';
 import { RINGTONES, getRingtoneLabel, previewRingtone } from '../ringtones';
-import type { AlarmChallengeType, AlarmItem, AlarmRingtone, Locale } from '../types';
+import type {
+  AlarmChallengeType,
+  AlarmItem,
+  AlarmRingtone,
+  AlarmVolumeMode,
+  Locale,
+} from '../types';
+
+const WEEKDAYS = [
+  { idx: 6, bn: 'শ', en: 'S' },
+  { idx: 0, bn: 'র', en: 'S' },
+  { idx: 1, bn: 'সো', en: 'M' },
+  { idx: 2, bn: 'ম', en: 'T' },
+  { idx: 3, bn: 'বু', en: 'W' },
+  { idx: 4, bn: 'বৃ', en: 'T' },
+  { idx: 5, bn: 'শু', en: 'F' },
+];
+
+function formatRepeatDays(days: number[] | undefined, locale: Locale): string {
+  if (!days || days.length === 0 || days.length === 7) {
+    return pickText(locale, 'প্রতিদিন', 'Every day');
+  }
+  return WEEKDAYS.filter((w) => days.includes(w.idx))
+    .map((w) => (locale === 'en' ? w.en : w.bn))
+    .join(', ');
+}
 
 interface AlarmTabProps {
   alarms: AlarmItem[];
@@ -31,22 +57,31 @@ interface AlarmTabProps {
   onTestAlarm: (alarm: AlarmItem) => void;
 }
 
-function getTimeUntilAlarm(timeStr: string, locale: Locale): string {
+function getTimeUntilAlarm(timeStr: string, repeatDays: number[] | undefined, locale: Locale): string {
   if (!timeStr.includes(':')) return '';
   const [hh, mm] = timeStr.split(':').map(Number);
   const now = new Date();
-  const target = new Date();
-  target.setHours(hh, mm, 0, 0);
-  if (target.getTime() <= now.getTime()) {
-    target.setDate(target.getDate() + 1);
+  let target: Date | null = null;
+  for (let offset = 0; offset <= 7; offset++) {
+    const candidate = new Date(now);
+    candidate.setDate(now.getDate() + offset);
+    candidate.setHours(hh, mm, 0, 0);
+    if (candidate.getTime() <= now.getTime()) continue;
+    if (repeatDays && repeatDays.length > 0 && !repeatDays.includes(candidate.getDay())) continue;
+    target = candidate;
+    break;
   }
+  if (!target) return '';
   const diffMins = Math.max(1, Math.round((target.getTime() - now.getTime()) / 60000));
-  const hrs = Math.floor(diffMins / 60);
+  const days = Math.floor(diffMins / 1440);
+  const hrs = Math.floor((diffMins % 1440) / 60);
   const mins = diffMins % 60;
   if (locale === 'en') {
+    if (days > 0) return `Rings in ${days}d ${hrs}h`;
     if (hrs === 0) return `Rings in ${mins}m`;
     return `Rings in ${hrs}h ${mins}m`;
   }
+  if (days > 0) return `${days} দিন ${hrs} ঘণ্টা পর`;
   if (hrs === 0) return `${mins} মি. পর বাজবে`;
   return `${hrs} ঘণ্টা ${mins} মি. পর বাজবে`;
 }
@@ -63,6 +98,9 @@ export function AlarmTab({
   const [time, setTime] = useState('06:30');
   const [challengeType, setChallengeType] = useState<AlarmChallengeType>('math');
   const [ringtone, setRingtone] = useState<AlarmRingtone>('classic');
+  const [repeatDays, setRepeatDays] = useState<number[]>([]);
+  const [volumeMode, setVolumeMode] = useState<AlarmVolumeMode>('max');
+  const [wakeCheckEnabled, setWakeCheckEnabled] = useState(true);
   const [perms, setPerms] = useState<AlarmPermissionStatus>({
     notifications: true,
     exactAlarm: true,
@@ -83,10 +121,25 @@ export function AlarmTab({
     setPerms(updated);
   };
 
+  const toggleRepeatDay = (dayIdx: number) => {
+    setRepeatDays((prev) =>
+      prev.includes(dayIdx) ? prev.filter((d) => d !== dayIdx) : [...prev, dayIdx],
+    );
+  };
+
   const handleSubmitNew = (e: FormEvent) => {
     e.preventDefault();
     const trimmed = label.trim() || pickText(locale, 'ঘুম থেকে ওঠার অ্যালার্ম', 'Wake-up alarm');
-    onAddAlarm({ label: trimmed, time, enabled: true, challengeType, ringtone });
+    onAddAlarm({
+      label: trimmed,
+      time,
+      enabled: true,
+      challengeType,
+      ringtone,
+      repeatDays: repeatDays.length === 0 || repeatDays.length === 7 ? undefined : repeatDays,
+      volumeMode,
+      wakeCheckEnabled,
+    });
     setLabel('');
   };
 
@@ -208,6 +261,70 @@ export function AlarmTab({
           </select>
         </div>
 
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+          <div className="flex flex-wrap items-center gap-1">
+            <span
+              className="mr-1 inline-flex items-center gap-1 text-[11px] font-semibold"
+              style={{ color: 'var(--rm-muted)' }}
+            >
+              <Repeat className="h-3 w-3" />
+              {pickText(locale, 'দিন:', 'Days:')}
+            </span>
+            {WEEKDAYS.map((wd) => {
+              const selected = repeatDays.includes(wd.idx);
+              return (
+                <button
+                  key={wd.idx}
+                  type="button"
+                  onClick={() => toggleRepeatDay(wd.idx)}
+                  className="rm-press h-7 w-7 rounded-lg border text-[11px] font-bold transition-colors"
+                  style={
+                    selected
+                      ? {
+                          backgroundColor: 'var(--rm-brand)',
+                          borderColor: 'var(--rm-brand)',
+                          color: '#FFFDF9',
+                        }
+                      : {
+                          backgroundColor: 'var(--rm-paper)',
+                          borderColor: 'var(--rm-line)',
+                          color: 'var(--rm-muted)',
+                        }
+                  }
+                >
+                  {locale === 'en' ? wd.en : wd.bn}
+                </button>
+              );
+            })}
+            {repeatDays.length === 0 && (
+              <span className="ml-1 text-[10px]" style={{ color: 'var(--rm-muted)' }}>
+                {pickText(locale, '(প্রতিদিন)', '(every day)')}
+              </span>
+            )}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 text-[11px]">
+            <select
+              value={volumeMode}
+              onChange={(e) => setVolumeMode(e.target.value as AlarmVolumeMode)}
+              aria-label="Volume mode"
+              className="rm-input rounded-lg px-2 py-1 text-[11px] font-semibold"
+            >
+              <option value="max">{pickText(locale, 'সর্বোচ্চ ভলিউম', 'Max Blast')}</option>
+              <option value="gradual">{pickText(locale, 'ধীরে বাড়বে', 'Gradual Fade-in')}</option>
+            </select>
+            <label className="inline-flex cursor-pointer items-center gap-1.5 font-medium">
+              <input
+                type="checkbox"
+                checked={wakeCheckEnabled}
+                onChange={(e) => setWakeCheckEnabled(e.target.checked)}
+                className="h-3.5 w-3.5 rounded accent-[#C84B31]"
+              />
+              <span>{pickText(locale, '৫ মি. পর চেক-ইন', '5m wake check')}</span>
+            </label>
+          </div>
+        </div>
+
         <div className="flex flex-wrap items-center gap-2">
           <div className="flex flex-1 items-center gap-1.5">
             <Music className="h-3.5 w-3.5 shrink-0" style={{ color: 'var(--rm-ochre)' }} />
@@ -304,7 +421,14 @@ export function AlarmTab({
                   </div>
                   <p className="text-xs" style={{ color: 'var(--rm-muted)' }}>
                     {alarm.label}
-                    {alarm.enabled && ` • ${getTimeUntilAlarm(alarm.time, locale)}`}
+                    {` • ${formatRepeatDays(alarm.repeatDays, locale)}`}
+                    {alarm.volumeMode === 'gradual'
+                      ? ` • ${pickText(locale, 'ধীরে বাড়বে', 'Gradual')}`
+                      : ''}
+                    {alarm.wakeCheckEnabled
+                      ? ` • ${pickText(locale, 'চেক-ইন চালু', '5m check')}`
+                      : ''}
+                    {alarm.enabled && ` • ${getTimeUntilAlarm(alarm.time, alarm.repeatDays, locale)}`}
                     {` • ${pickText(locale, 'সলভ:', 'Solved:')} ${alarm.solvedCount}`}
                   </p>
                 </div>

@@ -1,4 +1,15 @@
-import { Check, ExternalLink, MapPin, Pencil, Star, Trash2, X } from 'lucide-react';
+import {
+  Check,
+  ExternalLink,
+  ListChecks,
+  MapPin,
+  Pencil,
+  Plus,
+  Repeat,
+  Star,
+  Trash2,
+  X,
+} from 'lucide-react';
 import { useState } from 'react';
 import { getCategoryMeta, getPriorityMeta, getTimeBlockMeta } from '../constants';
 import { CATEGORY_LABELS, PRIORITY_LABELS, TIME_BLOCK_LABELS, pickText } from '../i18n';
@@ -12,6 +23,9 @@ interface TaskCardProps {
   onToggleTopPriority: (id: string) => void;
   onUpdateTitle: (id: string, title: string) => void;
   onDelete: (id: string) => void;
+  onAddSubtask?: (taskId: string, title: string) => void;
+  onToggleSubtask?: (taskId: string, subtaskId: string) => void;
+  onDeleteSubtask?: (taskId: string, subtaskId: string) => void;
 }
 
 export function TaskCard({
@@ -22,9 +36,17 @@ export function TaskCard({
   onToggleTopPriority,
   onUpdateTitle,
   onDelete,
+  onAddSubtask,
+  onToggleSubtask,
+  onDeleteSubtask,
 }: TaskCardProps) {
   const [isEditing, setIsEditing] = useState(false);
   const [draftTitle, setDraftTitle] = useState(task.title);
+  const [showSubtasks, setShowSubtasks] = useState(false);
+  const [subtaskDraft, setSubtaskDraft] = useState('');
+
+  const subtasks = task.subtasks ?? [];
+  const subtasksDone = subtasks.filter((s) => s.completed).length;
 
   const categoryMeta = getCategoryMeta(task.category);
   const priorityMeta = getPriorityMeta(task.priority);
@@ -166,6 +188,40 @@ export function TaskCard({
               {PRIORITY_LABELS[locale][task.priority]}
             </span>
 
+            {task.recurrence && task.recurrence !== 'none' && (
+              <span
+                className="inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] font-medium"
+                style={{
+                  backgroundColor: 'var(--rm-pine-soft)',
+                  borderColor: 'color-mix(in srgb, var(--rm-pine) 30%, transparent)',
+                  color: 'var(--rm-pine)',
+                }}
+              >
+                <Repeat className="h-3 w-3" />
+                {task.recurrence === 'daily'
+                  ? pickText(locale, 'প্রতিদিন', 'Daily')
+                  : pickText(locale, 'সাপ্তাহিক', 'Weekly')}
+              </span>
+            )}
+
+            {onAddSubtask && (
+              <button
+                type="button"
+                onClick={() => setShowSubtasks((prev) => !prev)}
+                className="rm-press inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] font-medium"
+                style={{
+                  backgroundColor: showSubtasks ? 'var(--rm-surface)' : 'var(--rm-paper)',
+                  borderColor: 'var(--rm-line)',
+                  color: subtasks.length > 0 ? 'var(--rm-ink)' : 'var(--rm-muted)',
+                }}
+              >
+                <ListChecks className="h-3 w-3" />
+                {subtasks.length > 0
+                  ? `${subtasksDone}/${subtasks.length}`
+                  : pickText(locale, 'সাবটাস্ক', 'Checklist')}
+              </button>
+            )}
+
             {task.location && mapsUrl && (
               <a
                 href={mapsUrl}
@@ -184,6 +240,77 @@ export function TaskCard({
               </a>
             )}
           </div>
+
+          {showSubtasks && onAddSubtask && onToggleSubtask && onDeleteSubtask && (
+            <div
+              className="mt-3 space-y-2 rounded-xl border p-2.5"
+              style={{
+                backgroundColor: 'var(--rm-paper)',
+                borderColor: 'var(--rm-line)',
+              }}
+            >
+              {subtasks.map((st) => (
+                <div key={st.id} className="flex items-center gap-2 text-xs">
+                  <button
+                    type="button"
+                    onClick={() => onToggleSubtask(task.id, st.id)}
+                    aria-label={st.completed ? 'Uncheck subtask' : 'Check subtask'}
+                    className="flex h-4 w-4 shrink-0 items-center justify-center rounded border"
+                    style={
+                      st.completed
+                        ? {
+                            backgroundColor: 'var(--rm-pine)',
+                            borderColor: 'var(--rm-pine)',
+                            color: '#FFFDF9',
+                          }
+                        : { borderColor: 'var(--rm-line)', backgroundColor: 'var(--rm-card)' }
+                    }
+                  >
+                    {st.completed && <Check className="h-2.5 w-2.5 stroke-[3]" />}
+                  </button>
+                  <span
+                    className={`flex-1 ${st.completed ? 'line-through opacity-55' : ''}`}
+                  >
+                    {st.title}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => onDeleteSubtask(task.id, st.id)}
+                    aria-label="Delete subtask"
+                    className="opacity-50 hover:opacity-100"
+                    style={{ color: 'var(--rm-brand)' }}
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              ))}
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  const trimmed = subtaskDraft.trim();
+                  if (!trimmed) return;
+                  onAddSubtask(task.id, trimmed);
+                  setSubtaskDraft('');
+                }}
+                className="flex items-center gap-1.5"
+              >
+                <input
+                  type="text"
+                  value={subtaskDraft}
+                  onChange={(e) => setSubtaskDraft(e.target.value)}
+                  placeholder={pickText(locale, 'ছোট ধাপ যোগ করুন...', 'Add checklist step...')}
+                  className="rm-input flex-1 rounded-lg px-2.5 py-1 text-xs"
+                />
+                <button
+                  type="submit"
+                  disabled={!subtaskDraft.trim()}
+                  className="rm-btn-secondary inline-flex items-center rounded-lg px-2 py-1 text-xs font-semibold disabled:opacity-40"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                </button>
+              </form>
+            </div>
+          )}
         </div>
 
         <div className="flex shrink-0 items-center gap-0.5">

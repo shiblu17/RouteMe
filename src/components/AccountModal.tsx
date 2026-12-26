@@ -6,10 +6,11 @@ import {
   LogOut,
   RefreshCw,
   ShieldCheck,
+  Upload,
   User,
   X,
 } from 'lucide-react';
-import { useState, type FormEvent } from 'react';
+import { useRef, useState, type FormEvent } from 'react';
 import type { RemoteAppVersion } from '../api';
 import { pickText } from '../i18n';
 import { isNativeAlarmSupported } from '../nativeAlarm';
@@ -34,6 +35,8 @@ interface AccountModalProps {
   availableUpdate: RemoteAppVersion | null;
   checkingUpdate: boolean;
   onCheckUpdate: () => Promise<void>;
+  onExportBackup: () => void;
+  onImportBackup: (file: File) => void;
 }
 
 export function AccountModal({
@@ -53,7 +56,10 @@ export function AccountModal({
   availableUpdate,
   checkingUpdate,
   onCheckUpdate,
+  onExportBackup,
+  onImportBackup,
 }: AccountModalProps) {
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [mode, setMode] = useState<'login' | 'signup'>('login');
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
@@ -364,6 +370,38 @@ export function AccountModal({
               </button>
             )}
           </div>
+
+          {user && (
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={onExportBackup}
+                className="rm-btn-secondary rm-press inline-flex items-center justify-center gap-1.5 rounded-xl py-2 text-xs font-semibold"
+              >
+                <Download className="h-3.5 w-3.5" style={{ color: 'var(--rm-pine)' }} />
+                {pickText(locale, 'ব্যাকআপ সেভ', 'Export JSON')}
+              </button>
+              <button
+                type="button"
+                onClick={() => fileInputRef.current?.click()}
+                className="rm-btn-secondary rm-press inline-flex items-center justify-center gap-1.5 rounded-xl py-2 text-xs font-semibold"
+              >
+                <Upload className="h-3.5 w-3.5" style={{ color: 'var(--rm-ochre)' }} />
+                {pickText(locale, 'রিস্টোর করুন', 'Import JSON')}
+              </button>
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept="application/json,.json"
+                className="hidden"
+                onChange={(e) => {
+                  const f = e.target.files?.[0];
+                  if (f) onImportBackup(f);
+                  e.target.value = '';
+                }}
+              />
+            </div>
+          )}
 
           {user && (
             <button

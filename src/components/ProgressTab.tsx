@@ -1,7 +1,25 @@
-import { AlarmClock, BarChart3, BookOpen, CheckSquare, Flame, Navigation } from 'lucide-react';
+import {
+  AlarmClock,
+  BarChart3,
+  BookOpen,
+  CheckSquare,
+  Flame,
+  Navigation,
+  NotebookPen,
+  Timer,
+} from 'lucide-react';
 import { pickText } from '../i18n';
 import { getLocalDateKey, getYesterdayDateKey } from '../storage';
-import type { AlarmItem, Habit, Locale, RouteStop, StudyMilestone, Task } from '../types';
+import type {
+  AlarmItem,
+  DailyReflection,
+  FocusSession,
+  Habit,
+  Locale,
+  RouteStop,
+  StudyMilestone,
+  Task,
+} from '../types';
 
 interface ProgressTabProps {
   locale: Locale;
@@ -10,6 +28,11 @@ interface ProgressTabProps {
   routeStops: RouteStop[];
   alarms: AlarmItem[];
   milestones: StudyMilestone[];
+  focusSessions: FocusSession[];
+  focusDailyGoalMin: number;
+  reflections: Record<string, DailyReflection>;
+  onChangeFocusGoal: (minutes: number) => void;
+  onSaveReflection: (dateKey: string, wentWell: string, tomorrow: string) => void;
 }
 
 export function ProgressTab({
@@ -19,9 +42,37 @@ export function ProgressTab({
   routeStops,
   alarms,
   milestones,
+  focusSessions,
+  focusDailyGoalMin,
+  reflections,
+  onChangeFocusGoal,
+  onSaveReflection,
 }: ProgressTabProps) {
   const todayKey = getLocalDateKey();
   const yesterdayKey = getYesterdayDateKey();
+
+  const todayFocusMin = focusSessions
+    .filter((s) => s.date === todayKey)
+    .reduce((sum, s) => sum + s.minutes, 0);
+  const focusGoalPct =
+    focusDailyGoalMin === 0 ? 0 : Math.min(100, Math.round((todayFocusMin / focusDailyGoalMin) * 100));
+
+  const last7Days = Array.from({ length: 7 }, (_, i) => {
+    const d = new Date();
+    d.setDate(d.getDate() - (6 - i));
+    const key = getLocalDateKey(d);
+    const label = new Intl.DateTimeFormat(locale === 'en' ? 'en-US' : 'bn-BD', {
+      weekday: 'short',
+    }).format(d);
+    const mins = focusSessions
+      .filter((s) => s.date === key)
+      .reduce((sum, s) => sum + s.minutes, 0);
+    return { key, label, mins, today: i === 6 };
+  });
+  const maxDayMins = Math.max(focusDailyGoalMin, ...last7Days.map((d) => d.mins), 30);
+  const weeklyFocusMin = last7Days.reduce((sum, d) => sum + d.mins, 0);
+
+  const todayReflection = reflections[todayKey] ?? { wentWell: '', tomorrow: '', updatedAt: '' };
 
   const tasksDone = tasks.filter((t) => t.completed).length;
   const tasksPct = tasks.length === 0 ? 0 : Math.round((tasksDone / tasks.length) * 100);
@@ -166,6 +217,140 @@ export function ProgressTab({
             </div>
           );
         })}
+      </div>
+
+      {/* Focus Session History & Goal */}
+      <div className="rm-card rounded-2xl p-4 sm:p-5">
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <Timer className="h-4 w-4" style={{ color: 'var(--rm-brand)' }} />
+            <h3 className="font-display text-sm font-bold">
+              {pickText(locale, 'ফোকাস সময় ও লক্ষ্য', 'Focus Time & Goal')}
+            </h3>
+          </div>
+          <div className="flex items-center gap-1">
+            {[60, 90, 120].map((goal) => (
+              <button
+                key={goal}
+                type="button"
+                onClick={() => onChangeFocusGoal(goal)}
+                className="font-mono-num rounded-md border px-2 py-0.5 text-[10px] font-bold"
+                style={
+                  focusDailyGoalMin === goal
+                    ? {
+                        backgroundColor: 'var(--rm-ink)',
+                        borderColor: 'var(--rm-ink)',
+                        color: 'var(--rm-paper)',
+                      }
+                    : {
+                        backgroundColor: 'var(--rm-paper)',
+                        borderColor: 'var(--rm-line)',
+                        color: 'var(--rm-muted)',
+                      }
+                }
+              >
+                {goal}m
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className="mb-2 flex items-center justify-between text-xs">
+          <span style={{ color: 'var(--rm-muted)' }}>
+            {pickText(locale, 'আজকের ফোকাস:', 'Today:')} <strong className="font-mono-num" style={{ color: 'var(--rm-ink)' }}>{todayFocusMin} / {focusDailyGoalMin}m</strong>
+          </span>
+          <span className="font-mono-num text-[11px] font-semibold" style={{ color: 'var(--rm-pine)' }}>
+            {pickText(locale, 'সপ্তাহ:', '7d:')} {weeklyFocusMin}m ({focusGoalPct}%)
+          </span>
+        </div>
+
+        <div
+          className="mb-4 h-2 w-full overflow-hidden rounded-full"
+          style={{ backgroundColor: 'var(--rm-surface)' }}
+        >
+          <div
+            className="rm-bar-fill h-full rounded-full"
+            style={{ width: `${focusGoalPct}%`, backgroundColor: 'var(--rm-brand)' }}
+          />
+        </div>
+
+        <div className="grid h-24 grid-cols-7 items-end gap-2">
+          {last7Days.map((day) => {
+            const pct = Math.round((day.mins / maxDayMins) * 100);
+            return (
+              <div key={day.key} className="flex h-full flex-col items-center justify-end gap-1">
+                <div
+                  className="relative flex w-full max-w-[30px] flex-1 items-end overflow-hidden rounded-lg"
+                  style={{ backgroundColor: 'var(--rm-surface)' }}
+                  title={`${day.label}: ${day.mins}m`}
+                >
+                  <div
+                    className="w-full rounded-lg transition-all duration-700 ease-out"
+                    style={{
+                      height: `${day.mins > 0 ? Math.max(pct, 10) : 4}%`,
+                      backgroundColor: day.today ? 'var(--rm-brand)' : 'var(--rm-pine)',
+                      opacity: day.mins > 0 ? (day.today ? 1 : 0.78) : 0.25,
+                    }}
+                  />
+                </div>
+                <span
+                  className="font-mono-num text-[10px] font-semibold"
+                  style={{ color: day.today ? 'var(--rm-brand)' : 'var(--rm-muted)' }}
+                >
+                  {day.label}
+                </span>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* Daily Reflection / Diary Note */}
+      <div className="rm-card space-y-3 rounded-2xl p-4 sm:p-5">
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <NotebookPen className="h-4 w-4" style={{ color: 'var(--rm-ochre)' }} />
+            <h3 className="font-display text-sm font-bold">
+              {pickText(locale, 'ডেইলি রিফ্লেকশন / ডায়েরি', 'Daily Reflection')}
+            </h3>
+          </div>
+          <span className="font-mono-num text-[11px]" style={{ color: 'var(--rm-muted)' }}>
+            {todayKey}
+          </span>
+        </div>
+
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <div>
+            <label
+              className="mb-1 block text-[11px] font-semibold"
+              style={{ color: 'var(--rm-muted)' }}
+            >
+              {pickText(locale, 'আজ কী ভালো গেল?', 'What went well today?')}
+            </label>
+            <textarea
+              rows={3}
+              value={todayReflection.wentWell}
+              onChange={(e) => onSaveReflection(todayKey, e.target.value, todayReflection.tomorrow)}
+              placeholder={pickText(locale, 'আজকের ভালো অভিজ্ঞতা লিখুন...', 'Write today’s wins...')}
+              className="rm-input w-full resize-none rounded-xl p-2.5 text-xs leading-relaxed"
+            />
+          </div>
+          <div>
+            <label
+              className="mb-1 block text-[11px] font-semibold"
+              style={{ color: 'var(--rm-muted)' }}
+            >
+              {pickText(locale, 'কাল কী করতে হবে?', 'Focus for tomorrow?')}
+            </label>
+            <textarea
+              rows={3}
+              value={todayReflection.tomorrow}
+              onChange={(e) => onSaveReflection(todayKey, todayReflection.wentWell, e.target.value)}
+              placeholder={pickText(locale, 'আগামীকালের মূল লক্ষ্য...', 'Tomorrow’s main focus...')}
+              className="rm-input w-full resize-none rounded-xl p-2.5 text-xs leading-relaxed"
+            />
+          </div>
+        </div>
       </div>
 
       {/* 7-Day Trend Bar Chart */}

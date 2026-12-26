@@ -51,10 +51,22 @@ function playTone(
   osc.stop(t0 + duration + 0.02);
 }
 
-export function triggerRingtoneBurst(ctx: AudioContext, ringtone: AlarmRingtone = 'classic'): void {
+export function triggerRingtoneBurst(
+  ctx: AudioContext,
+  ringtone: AlarmRingtone = 'classic',
+  volumeScale = 1,
+): void {
   if (ctx.state === 'suspended') {
     ctx.resume().catch(() => {});
   }
+  const scale = Math.max(0.15, Math.min(1, volumeScale));
+  const scaledPlay = (
+    freq: number,
+    startOffset: number,
+    duration: number,
+    type: OscillatorType = 'sine',
+    peakGain = 0.16,
+  ) => playTone(ctx, freq, startOffset, duration, type, peakGain * scale);
 
   switch (ringtone) {
     case 'rooster': {
@@ -85,8 +97,8 @@ export function triggerRingtoneBurst(ctx: AudioContext, ringtone: AlarmRingtone 
     case 'ambulance': {
       [0.0, 0.4, 0.8, 1.2].forEach((offset, idx) => {
         const f = idx % 2 === 0 ? 680 : 920;
-        playTone(ctx, f, offset, 0.38, 'sawtooth', 0.14);
-        playTone(ctx, f * 2, offset, 0.38, 'sine', 0.06);
+        scaledPlay(f, offset, 0.38, 'sawtooth', 0.14);
+        scaledPlay(f * 2, offset, 0.38, 'sine', 0.06);
       });
       break;
     }
@@ -111,7 +123,7 @@ export function triggerRingtoneBurst(ctx: AudioContext, ringtone: AlarmRingtone 
     }
     case 'train_horn': {
       [155.56, 196.0, 233.08, 311.13].forEach((f) => {
-        playTone(ctx, f, 0.0, 1.85, 'sawtooth', 0.09);
+        scaledPlay(f, 0.0, 1.85, 'sawtooth', 0.09);
       });
       break;
     }
@@ -120,17 +132,17 @@ export function triggerRingtoneBurst(ctx: AudioContext, ringtone: AlarmRingtone 
       [0.0, 0.68].forEach((offset, idx) => {
         const dur = idx === 0 ? 0.52 : 0.65;
         freqs.forEach((f) => {
-          playTone(ctx, f, offset, dur, 'sawtooth', 0.085);
-          playTone(ctx, f * 1.01, offset, dur, 'sawtooth', 0.055);
+          scaledPlay(f, offset, dur, 'sawtooth', 0.085);
+          scaledPlay(f * 1.01, offset, dur, 'sawtooth', 0.055);
         });
       });
       break;
     }
     case 'emergency': {
       [0.0, 0.8].forEach((offset) => {
-        playTone(ctx, 853, offset, 0.64, 'sine', 0.16);
-        playTone(ctx, 960, offset, 0.64, 'sine', 0.16);
-        playTone(ctx, 1706, offset, 0.64, 'triangle', 0.07);
+        scaledPlay(853, offset, 0.64, 'sine', 0.16);
+        scaledPlay(960, offset, 0.64, 'sine', 0.16);
+        scaledPlay(1706, offset, 0.64, 'triangle', 0.07);
       });
       break;
     }
@@ -173,8 +185,8 @@ export function triggerRingtoneBurst(ctx: AudioContext, ringtone: AlarmRingtone 
     case 'heavy_alarm': {
       for (let i = 0; i < 6; i++) {
         const f = i % 2 === 0 ? 1320 : 1760;
-        playTone(ctx, f, i * 0.2, 0.1, 'square', 0.19);
-        playTone(ctx, f * 0.5, i * 0.2, 0.1, 'sawtooth', 0.1);
+        scaledPlay(f, i * 0.2, 0.1, 'square', 0.19);
+        scaledPlay(f * 0.5, i * 0.2, 0.1, 'sawtooth', 0.1);
       }
       break;
     }
@@ -195,27 +207,27 @@ export function triggerRingtoneBurst(ctx: AudioContext, ringtone: AlarmRingtone 
       break;
     }
     case 'radar':
-      playTone(ctx, 1568, 0.0, 0.12, 'triangle', 0.18);
-      playTone(ctx, 2093, 0.18, 0.12, 'triangle', 0.16);
-      playTone(ctx, 1568, 0.36, 0.12, 'triangle', 0.18);
+      scaledPlay(1568, 0.0, 0.12, 'triangle', 0.18);
+      scaledPlay(2093, 0.18, 0.12, 'triangle', 0.16);
+      scaledPlay(1568, 0.36, 0.12, 'triangle', 0.18);
       break;
     case 'chime':
-      playTone(ctx, 523.25, 0.0, 0.5, 'sine', 0.16);
-      playTone(ctx, 659.25, 0.25, 0.5, 'sine', 0.15);
-      playTone(ctx, 783.99, 0.5, 0.55, 'sine', 0.15);
-      playTone(ctx, 1046.5, 0.75, 0.6, 'sine', 0.14);
+      scaledPlay(523.25, 0.0, 0.5, 'sine', 0.16);
+      scaledPlay(659.25, 0.25, 0.5, 'sine', 0.15);
+      scaledPlay(783.99, 0.5, 0.55, 'sine', 0.15);
+      scaledPlay(1046.5, 0.75, 0.6, 'sine', 0.14);
       break;
     case 'bell':
-      playTone(ctx, 440, 0.0, 0.65, 'sine', 0.18);
-      playTone(ctx, 880, 0.0, 0.45, 'sine', 0.08);
-      playTone(ctx, 554.37, 0.55, 0.65, 'sine', 0.18);
+      scaledPlay(440, 0.0, 0.65, 'sine', 0.18);
+      scaledPlay(880, 0.0, 0.45, 'sine', 0.08);
+      scaledPlay(554.37, 0.55, 0.65, 'sine', 0.18);
       break;
     case 'system':
     case 'classic':
     default:
-      playTone(ctx, 1040, 0.0, 0.14, 'square', 0.14);
-      playTone(ctx, 1040, 0.22, 0.14, 'square', 0.14);
-      playTone(ctx, 1040, 0.44, 0.14, 'square', 0.14);
+      scaledPlay(1040, 0.0, 0.14, 'square', 0.14);
+      scaledPlay(1040, 0.22, 0.14, 'square', 0.14);
+      scaledPlay(1040, 0.44, 0.14, 'square', 0.14);
       break;
   }
 }

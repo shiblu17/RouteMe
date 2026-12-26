@@ -2,12 +2,15 @@ import type {
   AlarmItem,
   AuthUser,
   ClockFormat,
+  DailyReflection,
+  FocusSession,
   Habit,
   Locale,
   RouteStop,
   StudyMilestone,
   Task,
   ThemeMode,
+  WakeCheckPending,
 } from './types';
 
 const TASKS_STORAGE_KEY = 'routeme_tasks_v1';
@@ -22,6 +25,10 @@ const CLOCK_FORMAT_KEY = 'routeme_clock_format_v1';
 const AUTH_TOKEN_KEY = 'routeme_auth_token_v1';
 const AUTH_USER_KEY = 'routeme_auth_user_v1';
 const ONBOARDING_DONE_KEY = 'routeme_onboarding_done_v1';
+const FOCUS_SESSIONS_KEY = 'routeme_focus_sessions_v1';
+const FOCUS_GOAL_KEY = 'routeme_focus_goal_v1';
+const REFLECTIONS_KEY = 'routeme_reflections_v1';
+const WAKE_CHECK_KEY = 'routeme_wake_check_v1';
 
 export function getLocalDateKey(date: Date = new Date()): string {
   const year = date.getFullYear();
@@ -121,6 +128,10 @@ export function clearUserDataStorage(): void {
     localStorage.removeItem(ALARMS_STORAGE_KEY);
     localStorage.removeItem(STUDY_STORAGE_KEY);
     localStorage.removeItem(SCRATCHPAD_STORAGE_KEY);
+    localStorage.removeItem(FOCUS_SESSIONS_KEY);
+    localStorage.removeItem(FOCUS_GOAL_KEY);
+    localStorage.removeItem(REFLECTIONS_KEY);
+    localStorage.removeItem(WAKE_CHECK_KEY);
   } catch {
     // Ignore storage errors
   }
@@ -248,6 +259,46 @@ export function saveOnboardingDone(done: boolean): void {
   try {
     if (done) localStorage.setItem(ONBOARDING_DONE_KEY, '1');
     else localStorage.removeItem(ONBOARDING_DONE_KEY);
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+export function loadFocusSessions(): FocusSession[] {
+  const data = safeLoad<FocusSession[]>(FOCUS_SESSIONS_KEY, []);
+  return Array.isArray(data) ? data : [];
+}
+
+export function saveFocusSessions(sessions: FocusSession[]): void {
+  safeSave(FOCUS_SESSIONS_KEY, sessions);
+}
+
+export function loadFocusDailyGoal(): number {
+  const raw = safeLoad<number>(FOCUS_GOAL_KEY, 90);
+  return typeof raw === 'number' && raw >= 15 && raw <= 600 ? raw : 90;
+}
+
+export function saveFocusDailyGoal(minutes: number): void {
+  safeSave(FOCUS_GOAL_KEY, minutes);
+}
+
+export function loadReflections(): Record<string, DailyReflection> {
+  const data = safeLoad<Record<string, DailyReflection>>(REFLECTIONS_KEY, {});
+  return data && typeof data === 'object' ? data : {};
+}
+
+export function saveReflections(items: Record<string, DailyReflection>): void {
+  safeSave(REFLECTIONS_KEY, items);
+}
+
+export function loadWakeCheckPending(): WakeCheckPending | null {
+  return safeLoad<WakeCheckPending | null>(WAKE_CHECK_KEY, null);
+}
+
+export function saveWakeCheckPending(item: WakeCheckPending | null): void {
+  try {
+    if (item) localStorage.setItem(WAKE_CHECK_KEY, JSON.stringify(item));
+    else localStorage.removeItem(WAKE_CHECK_KEY);
   } catch {
     // Ignore storage errors
   }

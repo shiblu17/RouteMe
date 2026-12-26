@@ -62,15 +62,20 @@ function getNextAlarmInfo(
 
   for (const alarm of enabled) {
     const [hh, mm] = alarm.time.split(':').map(Number);
-    const target = new Date(now);
-    target.setHours(hh, mm, 0, 0);
-    if (target.getTime() <= now.getTime()) {
-      target.setDate(target.getDate() + 1);
-    }
-    const diff = target.getTime() - now.getTime();
-    if (diff < bestDiff) {
-      bestDiff = diff;
-      bestAlarm = alarm;
+    for (let offset = 0; offset <= 7; offset++) {
+      const target = new Date(now);
+      target.setDate(now.getDate() + offset);
+      target.setHours(hh, mm, 0, 0);
+      if (target.getTime() <= now.getTime()) continue;
+      if (alarm.repeatDays && alarm.repeatDays.length > 0 && !alarm.repeatDays.includes(target.getDay())) {
+        continue;
+      }
+      const diff = target.getTime() - now.getTime();
+      if (diff < bestDiff) {
+        bestDiff = diff;
+        bestAlarm = alarm;
+      }
+      break;
     }
   }
 

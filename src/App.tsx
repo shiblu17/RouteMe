@@ -67,34 +67,45 @@ import {
   loadAuthToken,
   loadAuthUser,
   loadClockFormat,
+  loadFocusDailyGoal,
+  loadFocusSessions,
   loadHabits,
   loadLocale,
   loadOnboardingDone,
+  loadReflections,
   loadRouteStops,
   loadScratchpad,
   loadStudyMilestones,
   loadTasks,
   loadTheme,
+  loadWakeCheckPending,
   saveAlarms,
   saveAuthToken,
   saveAuthUser,
   saveClockFormat,
+  saveFocusDailyGoal,
+  saveFocusSessions,
   saveHabits,
   saveLocale,
   saveOnboardingDone,
+  saveReflections,
   saveRouteStops,
   saveScratchpad,
   saveStudyMilestones,
   saveTasks,
   saveTheme,
+  saveWakeCheckPending,
 } from './storage';
 import type {
   ActiveTab,
   AlarmItem,
   AlarmRingtone,
+  AlarmVolumeMode,
   AuthUser,
   Category,
   ClockFormat,
+  DailyReflection,
+  FocusSession,
   Habit,
   Locale,
   RouteStop,
@@ -103,6 +114,7 @@ import type {
   Task,
   ThemeMode,
   TimeBlock,
+  WakeCheckPending,
 } from './types';
 
 const PRIORITY_WEIGHT = { high: 0, medium: 1, low: 2 } as const;
@@ -131,6 +143,13 @@ export function App() {
   const [alarms, setAlarms] = useState<AlarmItem[]>(loadAlarms);
   const [milestones, setMilestones] = useState<StudyMilestone[]>(loadStudyMilestones);
   const [scratchpad, setScratchpad] = useState<string>(loadScratchpad);
+  const [focusSessions, setFocusSessions] = useState<FocusSession[]>(loadFocusSessions);
+  const [focusDailyGoalMin, setFocusDailyGoalMin] = useState<number>(loadFocusDailyGoal);
+  const [reflections, setReflections] = useState<Record<string, DailyReflection>>(loadReflections);
+  const [wakeCheckPending, setWakeCheckPending] = useState<WakeCheckPending | null>(
+    loadWakeCheckPending,
+  );
+  const [wakeCheckDue, setWakeCheckDue] = useState(false);
   const [theme, setTheme] = useState<ThemeMode>(loadTheme);
   const [locale, setLocale] = useState<Locale>(loadLocale);
   const [clockFormat, setClockFormat] = useState<ClockFormat>(loadClockFormat);
@@ -183,7 +202,7 @@ export function App() {
   }, []);
 
   const startWebAlarmSound = useCallback(
-    (ringtone: AlarmRingtone = 'classic') => {
+    (ringtone: AlarmRingtone = 'classic', volumeMode: AlarmVolumeMode = 'max') => {
       stopWebAlarmSound();
       try {
         const AudioCtx =
@@ -191,9 +210,13 @@ export function App() {
           (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
         const ctx = new AudioCtx();
         audioCtxRef.current = ctx;
+        const startedAt = Date.now();
 
         const playLoop = () => {
-          triggerRingtoneBurst(ctx, ringtone);
+          const elapsedSec = (Date.now() - startedAt) / 1000;
+          const volumeScale =
+            volumeMode === 'gradual' ? Math.min(1, 0.25 + elapsedSec / 25) : 1;
+          triggerRingtoneBurst(ctx, ringtone, volumeScale);
           try {
             navigator.vibrate?.([400, 200, 400]);
           } catch {
@@ -233,7 +256,7 @@ export function App() {
           testNativeAlarmSound(alarm);
         }
       } else {
-        startWebAlarmSound(alarm.ringtone ?? 'classic');
+        startWebAlarmSound(alarm.ringtone ?? 'classic', alarm.volumeMode ?? 'max');
       }
     },
     [locale, startWebAlarmSound],
@@ -304,17 +327,26 @@ export function App() {
       const mm = String(now.getMinutes()).padStart(2, '0');
       const currentTime = `${hh}:${mm}`;
       const todayKey = getLocalDateKey(now);
+      const todayDow = now.getDay();
 
-      const match = alarms.find(
-        (a) => a.enabled && a.time === currentTime && a.lastTriggeredDate !== todayKey,
-      );
+      if (wakeCheckPending && now.getTime() >= wakeCheckPending.dueAt && !wakeCheckDue) {
+        setWakeCheckDue(true);
+      }
+
+      const match = alarms.find((a) => {
+        if (!a.enabled || a.time !== currentTime || a.lastTriggeredDate === todayKey) return false;
+        if (a.repeatDays && a.repeatDays.length > 0 && !a.repeatDays.includes(todayDow)) {
+          return false;
+        }
+        return true;
+      });
       if (match) {
         triggerAlarm(match, isNativeAlarmSupported());
       }
     }, 1000);
 
     return () => window.clearInterval(checker);
-  }, [alarms, ringingAlarm, triggerAlarm]);
+  }, [alarms, ringingAlarm, triggerAlarm, wakeCheckPending, wakeCheckDue]);
 
   useEffect(() => {
     return () => stopWebAlarmSound();
@@ -432,6 +464,36 @@ export function App() {
   useEffect(() => saveAlarms(alarms), [alarms]);
   useEffect(() => saveStudyMilestones(milestones), [milestones]);
   useEffect(() => saveScratchpad(scratchpad), [scratchpad]);
+  useEffect(() => saveFocusSessions(focusSessions), [focusSessions]);
+  useEffect(() => saveFocusDailyGoal(focusDailyGoalMin), [focusDailyGoalMin]);
+  useEffect(() => saveReflections(reflections), [reflections]);
+  useEffect(() => saveWakeCheckPending(wakeCheckPending), [wakeCheckPending]);
+
+  // Auto-reset completed recurring tasks on a new day / week
+  useEffect(() => {
+    const today = getLocalDateKey();
+    const todayMs = new Date(today).getTime();
+    setTasks((prev) => {
+      let changed = false;
+      const next = prev.map((t) => {
+        if (!t.completed || !t.recurrence || t.recurrence === 'none' || !t.lastCompletedDate) {
+          return t;
+        }
+        const lastMs = new Date(t.lastCompletedDate).getTime();
+        const diffDays = Math.floor((todayMs - lastMs) / (24 * 60 * 60 * 1000));
+        if ((t.recurrence === 'daily' && diffDays >= 1) || (t.recurrence === 'weekly' && diffDays >= 7)) {
+          changed = true;
+          return {
+            ...t,
+            completed: false,
+            subtasks: t.subtasks?.map((s) => ({ ...s, completed: false })),
+          };
+        }
+        return t;
+      });
+      return changed ? next : prev;
+    });
+  }, []);
   useEffect(() => {
     saveTheme(theme);
     document.documentElement.classList.toggle('dark', theme === 'dark');
@@ -450,6 +512,9 @@ export function App() {
     if (Array.isArray(data.alarms)) setAlarms(data.alarms);
     if (Array.isArray(data.milestones)) setMilestones(data.milestones);
     if (typeof data.scratchpad === 'string') setScratchpad(data.scratchpad);
+    if (Array.isArray(data.focusSessions)) setFocusSessions(data.focusSessions);
+    if (typeof data.focusDailyGoalMin === 'number') setFocusDailyGoalMin(data.focusDailyGoalMin);
+    if (data.reflections && typeof data.reflections === 'object') setReflections(data.reflections);
     if (data.theme === 'dark' || data.theme === 'light') setTheme(data.theme);
     if (data.locale === 'bn' || data.locale === 'en') setLocale(data.locale);
     if (data.clockFormat === '12h' || data.clockFormat === '24h') setClockFormat(data.clockFormat);
@@ -463,11 +528,27 @@ export function App() {
       alarms,
       milestones,
       scratchpad,
+      focusSessions,
+      focusDailyGoalMin,
+      reflections,
       theme,
       locale,
       clockFormat,
     }),
-    [tasks, habits, routeStops, alarms, milestones, scratchpad, theme, locale, clockFormat],
+    [
+      tasks,
+      habits,
+      routeStops,
+      alarms,
+      milestones,
+      scratchpad,
+      focusSessions,
+      focusDailyGoalMin,
+      reflections,
+      theme,
+      locale,
+      clockFormat,
+    ],
   );
 
   // Initial pull when user already has a saved session token
@@ -533,6 +614,10 @@ export function App() {
     setAlarms([]);
     setMilestones([]);
     setScratchpad('');
+    setFocusSessions([]);
+    setReflections({});
+    setWakeCheckPending(null);
+    setWakeCheckDue(false);
     setAuthToken(res.token);
     setAuthUser(res.user);
     setSyncStatus('synced');
@@ -553,6 +638,10 @@ export function App() {
     setAlarms([]);
     setMilestones([]);
     setScratchpad('');
+    setFocusSessions([]);
+    setReflections({});
+    setWakeCheckPending(null);
+    setWakeCheckDue(false);
     setAuthToken(null);
     setAuthUser(null);
     setSyncStatus('idle');
@@ -612,7 +701,18 @@ export function App() {
     const target = tasks.find((t) => t.id === id);
     if (!target) return;
     const nextDone = !target.completed;
-    setTasks((prev) => prev.map((t) => (t.id === id ? { ...t, completed: nextDone } : t)));
+    const todayKey = getLocalDateKey();
+    setTasks((prev) =>
+      prev.map((t) =>
+        t.id === id
+          ? {
+              ...t,
+              completed: nextDone,
+              lastCompletedDate: nextDone ? todayKey : t.lastCompletedDate,
+            }
+          : t,
+      ),
+    );
     if (nextDone) {
       showToast(pickText(locale, 'কাজ সম্পন্ন হয়েছে', 'Task completed'), () => {
         setTasks((prev) => prev.map((t) => (t.id === id ? { ...t, completed: false } : t)));
@@ -631,6 +731,44 @@ export function App() {
 
   const handleUpdateTitle = (id: string, title: string) => {
     setTasks((prev) => prev.map((t) => (t.id === id ? { ...t, title } : t)));
+  };
+
+  const handleAddSubtask = (taskId: string, title: string) => {
+    setTasks((prev) =>
+      prev.map((t) =>
+        t.id === taskId
+          ? {
+              ...t,
+              subtasks: [...(t.subtasks ?? []), { id: makeId(), title, completed: false }],
+            }
+          : t,
+      ),
+    );
+  };
+
+  const handleToggleSubtask = (taskId: string, subtaskId: string) => {
+    setTasks((prev) =>
+      prev.map((t) =>
+        t.id === taskId
+          ? {
+              ...t,
+              subtasks: (t.subtasks ?? []).map((s) =>
+                s.id === subtaskId ? { ...s, completed: !s.completed } : s,
+              ),
+            }
+          : t,
+      ),
+    );
+  };
+
+  const handleDeleteSubtask = (taskId: string, subtaskId: string) => {
+    setTasks((prev) =>
+      prev.map((t) =>
+        t.id === taskId
+          ? { ...t, subtasks: (t.subtasks ?? []).filter((s) => s.id !== subtaskId) }
+          : t,
+      ),
+    );
   };
 
   const handleDelete = (id: string) => {
@@ -727,6 +865,15 @@ export function App() {
     stopWebAlarmSound();
     stopNativeAlarm();
     const todayKey = getLocalDateKey();
+    const solvedAlarm = alarms.find((a) => a.id === id) ?? ringingAlarm;
+    if (solvedAlarm?.wakeCheckEnabled) {
+      setWakeCheckPending({
+        alarmId: id,
+        label: solvedAlarm.label,
+        dueAt: Date.now() + 5 * 60 * 1000,
+      });
+      setWakeCheckDue(false);
+    }
     setAlarms((prev) =>
       prev.map((a) =>
         a.id === id ? { ...a, lastTriggeredDate: todayKey, solvedCount: a.solvedCount + 1 } : a,
@@ -734,7 +881,11 @@ export function App() {
     );
     setRingingAlarm(null);
     setActiveChallenge(null);
-    showToast(pickText(locale, 'সঠিক উত্তর! অ্যালার্ম বন্ধ হয়েছে', 'Solved! Alarm dismissed'));
+    showToast(
+      solvedAlarm?.wakeCheckEnabled
+        ? pickText(locale, 'অ্যালার্ম বন্ধ! ৫ মি. পর চেক-ইন আসবে', 'Dismissed! 5m wake check set')
+        : pickText(locale, 'সঠিক উত্তর! অ্যালার্ম বন্ধ হয়েছে', 'Solved! Alarm dismissed'),
+    );
   };
 
   const handleDeleteAlarm = (id: string) => {
@@ -774,12 +925,127 @@ export function App() {
   };
 
   const handleMarkQuiz = (id: string) => {
+    const milestone = milestones.find((m) => m.id === id);
     setMilestones((prev) =>
       prev.map((m) =>
-        m.id === id ? { ...m, quizPassed: true, completed: true } : m,
+        m.id === id ? { ...m, quizPassed: true, completed: true, revisionScheduled: true } : m,
       ),
     );
+    if (milestone && !milestone.revisionScheduled) {
+      const plus3 = new Date();
+      plus3.setDate(plus3.getDate() + 3);
+      const plus7 = new Date();
+      plus7.setDate(plus7.getDate() + 7);
+      const d3 = getLocalDateKey(plus3);
+      const d7 = getLocalDateKey(plus7);
+      setTasks((prev) => [
+        {
+          id: makeId(),
+          title: pickText(
+            locale,
+            `রিভিশন (+৩ দিন): ${milestone.subject} — ${milestone.chapter}`,
+            `Revision (+3d): ${milestone.subject} — ${milestone.chapter}`,
+          ),
+          completed: false,
+          priority: 'medium',
+          timeBlock: 'evening',
+          category: 'work',
+          isTopPriority: false,
+          notes: `${pickText(locale, 'তারিখ:', 'Target:')} ${d3}`,
+          createdAt: new Date().toISOString(),
+        },
+        {
+          id: makeId(),
+          title: pickText(
+            locale,
+            `রিভিশন (+৭ দিন): ${milestone.subject} — ${milestone.chapter}`,
+            `Revision (+7d): ${milestone.subject} — ${milestone.chapter}`,
+          ),
+          completed: false,
+          priority: 'low',
+          timeBlock: 'evening',
+          category: 'work',
+          isTopPriority: false,
+          notes: `${pickText(locale, 'তারিখ:', 'Target:')} ${d7}`,
+          createdAt: new Date().toISOString(),
+        },
+        ...prev,
+      ]);
+      showToast(
+        pickText(
+          locale,
+          'কুইজ পাস! +৩ ও +৭ দিনের রিভিশন টাস্ক তৈরি হয়েছে',
+          'Quiz passed! +3d & +7d revision tasks added',
+        ),
+      );
+      return;
+    }
     showToast(pickText(locale, 'কুইজ পাস! মাইলস্টোন সম্পন্ন', 'Quiz passed! Milestone done'));
+  };
+
+  const handleCompleteFocusSession = useCallback(
+    (minutes: number) => {
+      setFocusSessions((prev) => [
+        ...prev,
+        {
+          id: crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`,
+          date: getLocalDateKey(),
+          minutes,
+          completedAt: new Date().toISOString(),
+        },
+      ]);
+      showToast(
+        pickText(locale, `${minutes} মি. ফোকাস সেশন সেভ হয়েছে!`, `${minutes}m focus session logged!`),
+      );
+    },
+    [locale],
+  );
+
+  const handleSaveReflection = (dateKey: string, wentWell: string, tomorrow: string) => {
+    setReflections((prev) => ({
+      ...prev,
+      [dateKey]: { wentWell, tomorrow, updatedAt: new Date().toISOString() },
+    }));
+  };
+
+  const handleExportBackup = () => {
+    try {
+      const payload = {
+        app: 'RouteMe',
+        exportedAt: new Date().toISOString(),
+        data: currentSyncData,
+      };
+      const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `routeme-backup-${getLocalDateKey()}.json`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      showToast(pickText(locale, 'ব্যাকআপ ফাইল ডাউনলোড হয়েছে', 'Backup JSON downloaded'));
+    } catch {
+      showToast(pickText(locale, 'ব্যাকআপ সেভ করা যায়নি', 'Failed to export backup'));
+    }
+  };
+
+  const handleImportBackup = (file: File) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      try {
+        const parsed = JSON.parse(String(reader.result || '{}'));
+        const data = (parsed?.data ?? parsed) as SyncData;
+        if (!data || typeof data !== 'object') {
+          throw new Error('Invalid JSON');
+        }
+        applySyncData(data);
+        showToast(pickText(locale, 'ব্যাকআপ সফলভাবে রিস্টোর হয়েছে!', 'Backup restored!'));
+      } catch {
+        showToast(pickText(locale, 'সঠিক RouteMe ব্যাকআপ ফাইল নয়', 'Invalid backup JSON file'));
+      }
+    };
+    reader.readAsText(file);
   };
 
   const handleDeleteMilestone = (id: string) => {
@@ -906,6 +1172,9 @@ export function App() {
                         onToggleTopPriority={handleToggleTopPriority}
                         onUpdateTitle={handleUpdateTitle}
                         onDelete={handleDelete}
+                        onAddSubtask={handleAddSubtask}
+                        onToggleSubtask={handleToggleSubtask}
+                        onDeleteSubtask={handleDeleteSubtask}
                       />
                     ))}
                   </div>
@@ -1041,6 +1310,9 @@ export function App() {
                         onToggleTopPriority={handleToggleTopPriority}
                         onUpdateTitle={handleUpdateTitle}
                         onDelete={handleDelete}
+                        onAddSubtask={handleAddSubtask}
+                        onToggleSubtask={handleToggleSubtask}
+                        onDeleteSubtask={handleDeleteSubtask}
                       />
                     ))
                   )}
@@ -1124,7 +1396,12 @@ export function App() {
             <FocusAndNotes
               locale={locale}
               scratchpad={scratchpad}
+              todayFocusMinutes={focusSessions
+                .filter((s) => s.date === getLocalDateKey())
+                .reduce((sum, s) => sum + s.minutes, 0)}
+              focusDailyGoalMin={focusDailyGoalMin}
               onChangeScratchpad={setScratchpad}
+              onCompleteSession={handleCompleteFocusSession}
             />
           )}
 
@@ -1136,6 +1413,11 @@ export function App() {
               routeStops={routeStops}
               alarms={alarms}
               milestones={milestones}
+              focusSessions={focusSessions}
+              focusDailyGoalMin={focusDailyGoalMin}
+              reflections={reflections}
+              onChangeFocusGoal={setFocusDailyGoalMin}
+              onSaveReflection={handleSaveReflection}
             />
           )}
         </main>
@@ -1178,7 +1460,43 @@ export function App() {
           availableUpdate={availableUpdate}
           checkingUpdate={checkingUpdate}
           onCheckUpdate={handleManualUpdateCheck}
+          onExportBackup={handleExportBackup}
+          onImportBackup={handleImportBackup}
         />
+      )}
+
+      {/* 5-Minute Morning Wake-Up Check-in Modal */}
+      {wakeCheckDue && wakeCheckPending && !ringingAlarm && (
+        <div className="rm-backdrop-in fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm">
+          <div className="rm-card rm-modal-in w-full max-w-sm space-y-4 rounded-2xl p-6 text-center shadow-2xl">
+            <div
+              className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl text-[#FFFDF9]"
+              style={{ backgroundColor: 'var(--rm-pine)' }}
+            >
+              <CheckCircle2 className="h-6 w-6" />
+            </div>
+            <div className="space-y-1">
+              <h2 className="font-display text-lg font-bold">
+                {pickText(locale, 'তুমি কি এখনো জেগে আছো?', 'Are you still awake?')}
+              </h2>
+              <p className="text-xs" style={{ color: 'var(--rm-muted)' }}>
+                {wakeCheckPending.label} •{' '}
+                {pickText(locale, '৫ মিনিট পরের ওয়েক-আপ চেক-ইন', '5-minute morning check-in')}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setWakeCheckDue(false);
+                setWakeCheckPending(null);
+                showToast(pickText(locale, 'দারুণ! শুভ সকাল', 'Great! Good morning'));
+              }}
+              className="rm-btn-primary w-full rounded-xl py-2.5 text-sm font-bold"
+            >
+              {pickText(locale, 'হ্যাঁ, আমি জেগে আছি!', 'Yes, I am awake!')}
+            </button>
+          </div>
+        </div>
       )}
 
       {/* Global No-Snooze Alarm Challenge Modal */}

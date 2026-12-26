@@ -6,7 +6,10 @@ import type { Locale } from '../types';
 interface FocusAndNotesProps {
   locale: Locale;
   scratchpad: string;
+  todayFocusMinutes: number;
+  focusDailyGoalMin: number;
   onChangeScratchpad: (value: string) => void;
+  onCompleteSession: (minutes: number) => void;
 }
 
 const PRESETS = [
@@ -15,7 +18,14 @@ const PRESETS = [
   { id: 'break', bn: '৫ মি. বিরতি', en: '5m Break', seconds: 5 * 60 },
 ];
 
-export function FocusAndNotes({ locale, scratchpad, onChangeScratchpad }: FocusAndNotesProps) {
+export function FocusAndNotes({
+  locale,
+  scratchpad,
+  todayFocusMinutes,
+  focusDailyGoalMin,
+  onChangeScratchpad,
+  onCompleteSession,
+}: FocusAndNotesProps) {
   const [durationSeconds, setDurationSeconds] = useState(25 * 60);
   const [secondsLeft, setSecondsLeft] = useState(25 * 60);
   const [isRunning, setIsRunning] = useState(false);
@@ -26,13 +36,16 @@ export function FocusAndNotes({ locale, scratchpad, onChangeScratchpad }: FocusA
       setSecondsLeft((prev) => {
         if (prev <= 1) {
           setIsRunning(false);
+          if (durationSeconds >= 10 * 60) {
+            onCompleteSession(Math.round(durationSeconds / 60));
+          }
           return 0;
         }
         return prev - 1;
       });
     }, 1000);
     return () => window.clearInterval(interval);
-  }, [isRunning]);
+  }, [isRunning, durationSeconds, onCompleteSession]);
 
   const minutes = String(Math.floor(secondsLeft / 60)).padStart(2, '0');
   const seconds = String(secondsLeft % 60).padStart(2, '0');
@@ -51,11 +64,23 @@ export function FocusAndNotes({ locale, scratchpad, onChangeScratchpad }: FocusA
   return (
     <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
       <div className="rm-card rounded-2xl p-5">
-        <div className="mb-4 flex items-center gap-2">
-          <Timer className="h-4 w-4" style={{ color: 'var(--rm-brand)' }} />
-          <h2 className="font-display text-base font-bold">
-            {pickText(locale, 'ফোকাস টাইমার (Pomodoro)', 'Focus Timer')}
-          </h2>
+        <div className="mb-4 flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <Timer className="h-4 w-4" style={{ color: 'var(--rm-brand)' }} />
+            <h2 className="font-display text-base font-bold">
+              {pickText(locale, 'ফোকাস টাইমার (Pomodoro)', 'Focus Timer')}
+            </h2>
+          </div>
+          <span
+            className="font-mono-num rounded-full border px-2.5 py-0.5 text-[11px] font-bold"
+            style={{
+              backgroundColor: 'var(--rm-pine-soft)',
+              borderColor: 'color-mix(in srgb, var(--rm-pine) 30%, transparent)',
+              color: 'var(--rm-pine)',
+            }}
+          >
+            {todayFocusMinutes}/{focusDailyGoalMin}m
+          </span>
         </div>
 
         <div className="flex flex-wrap gap-1.5">

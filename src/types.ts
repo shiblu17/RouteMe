@@ -4,6 +4,14 @@ export type TimeBlock = 'morning' | 'afternoon' | 'evening' | 'night';
 
 export type Category = 'personal' | 'work' | 'shopping' | 'health' | 'outside';
 
+export type TaskRecurrence = 'none' | 'daily' | 'weekly';
+
+export interface Subtask {
+  id: string;
+  title: string;
+  completed: boolean;
+}
+
 export interface Task {
   id: string;
   title: string;
@@ -14,6 +22,9 @@ export interface Task {
   isTopPriority: boolean;
   location?: string;
   notes?: string;
+  recurrence?: TaskRecurrence;
+  lastCompletedDate?: string | null; // YYYY-MM-DD
+  subtasks?: Subtask[];
   createdAt: string;
 }
 
@@ -52,6 +63,8 @@ export type AlarmRingtone =
   | 'bell'
   | 'system';
 
+export type AlarmVolumeMode = 'max' | 'gradual';
+
 export interface AlarmItem {
   id: string;
   label: string;
@@ -59,8 +72,17 @@ export interface AlarmItem {
   enabled: boolean;
   challengeType: AlarmChallengeType;
   ringtone?: AlarmRingtone;
+  repeatDays?: number[]; // 0=Sun..6=Sat (empty/undefined = every day)
+  volumeMode?: AlarmVolumeMode;
+  wakeCheckEnabled?: boolean;
   lastTriggeredDate?: string | null;
   solvedCount: number;
+}
+
+export interface WakeCheckPending {
+  alarmId: string;
+  label: string;
+  dueAt: number; // ms timestamp
 }
 
 export interface StudyMilestone {
@@ -73,7 +95,21 @@ export interface StudyMilestone {
   proofSubmitted: boolean;
   quizPassed: boolean;
   completed: boolean;
+  revisionScheduled?: boolean;
   createdAt: string;
+}
+
+export interface FocusSession {
+  id: string;
+  date: string; // YYYY-MM-DD
+  minutes: number;
+  completedAt: string;
+}
+
+export interface DailyReflection {
+  wentWell: string;
+  tomorrow: string;
+  updatedAt: string;
 }
 
 export type ActiveTab = 'tasks' | 'habits' | 'route' | 'alarm' | 'study' | 'focus' | 'progress';
@@ -98,6 +134,9 @@ export interface SyncData {
   alarms: AlarmItem[];
   milestones: StudyMilestone[];
   scratchpad: string;
+  focusSessions?: FocusSession[];
+  focusDailyGoalMin?: number;
+  reflections?: Record<string, DailyReflection>;
   theme?: ThemeMode;
   locale?: Locale;
   clockFormat?: ClockFormat;
