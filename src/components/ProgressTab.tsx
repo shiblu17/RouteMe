@@ -15,6 +15,7 @@ import {
 import { useState } from 'react';
 import { pickText } from '../i18n';
 import { getLocalDateKey, getYesterdayDateKey } from '../storage';
+import { AccountabilityCard } from './AccountabilityCard';
 import type {
   AlarmItem,
   DailyReflection,
@@ -29,6 +30,7 @@ import type {
 
 interface ProgressTabProps {
   locale: Locale;
+  authToken: string | null;
   selectedDate: string;
   tasks: Task[];
   habits: Habit[];
@@ -48,6 +50,7 @@ interface ProgressTabProps {
 
 export function ProgressTab({
   locale,
+  authToken,
   selectedDate,
   tasks,
   habits,
@@ -661,6 +664,19 @@ export function ProgressTab({
           })}
         </div>
       </div>
+
+      <AccountabilityCard
+        authToken={authToken}
+        locale={locale}
+        stats={{
+          weeklyScore: overallScore,
+          bestStreak: maxStreak,
+          weeklyFocusMin,
+          tasksDone,
+          tasksTotal: dayTasks.length,
+          updatedDate: todayKey,
+        }}
+      />
     </div>
   );
 }

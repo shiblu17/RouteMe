@@ -59,6 +59,49 @@ function generateToken() {
   return bufToHex(bytes);
 }
 
+function generateShortCode(len = 6) {
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  const bytes = new Uint8Array(len);
+  crypto.getRandomValues(bytes);
+  let out = '';
+  for (let i = 0; i < len; i++) {
+    out += chars[bytes[i] % chars.length];
+  }
+  return out;
+}
+
+async function ensureSocialTables(env) {
+  await env.DB.prepare(
+    `CREATE TABLE IF NOT EXISTS share_links (
+      code TEXT PRIMARY KEY,
+      user_id TEXT UNIQUE NOT NULL,
+      user_name TEXT NOT NULL,
+      stats_json TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    )`,
+  ).run();
+  await env.DB.prepare(
+    `CREATE TABLE IF NOT EXISTS study_groups (
+      code TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
+      created_by TEXT NOT NULL,
+      created_at TEXT NOT NULL
+    )`,
+  ).run();
+  await env.DB.prepare(
+    `CREATE TABLE IF NOT EXISTS study_group_members (
+      group_code TEXT NOT NULL,
+      user_id TEXT NOT NULL,
+      user_name TEXT NOT NULL,
+      weekly_focus_min INTEGER NOT NULL DEFAULT 0,
+      best_streak INTEGER NOT NULL DEFAULT 0,
+      weekly_score INTEGER NOT NULL DEFAULT 0,
+      updated_at TEXT NOT NULL,
+      PRIMARY KEY (group_code, user_id)
+    )`,
+  ).run();
+}
+
 async function getSessionUser(request, env) {
   const auth = request.headers.get('Authorization') || '';
   if (!auth.startsWith('Bearer ')) return null;
@@ -501,6 +544,267 @@ Return ONLY valid JSON array with no markdown fences, matching:
           } catch {
             return json({ briefing: fallback, provider: 'fallback' });
           }
+        }
+
+        // POST /api/share (create or update read-only accountability share link)
+        if (url.pathname === '/api/share' && request.method === 'POST') {
+          const session = await getSessionUser(request, env);
+          if (!session) return json({ error: 'Unauthorized' }, 401);
+          await ensureSocialTables(env);
+
+          const body = await request.json().catch(() => null);
+          const stats = {
+            weeklyScore: Number(body?.weeklyScore || 0),
+            bestStreak: Number(body?.bestStreak || 0),
+            weeklyFocusMin: Number(body?.weeklyFocusMin || 0),
+            tasksDone: Number(body?.tasksDone || 0),
+            tasksTotal: Number(body?.tasksTotal || 0),
+            updatedDate: String(body?.updatedDate || new Date().toISOString().slice(0, 10)),
+          };
+
+          const existing = await env.DB.prepare(
+            'SELECT code FROM share_links WHERE user_id = ?',
+          )
+            .bind(session.user.id)
+            .first();
+
+          const code = existing?.code || generateShortCode(8);
+          const nowIso = new Date().toISOString();
+
+          await env.DB.prepare(
+            `INSERT INTO share_links (code, user_id, user_name, stats_json, updated_at)
+             VALUES (?, ?, ?, ?, ?)
+             ON CONFLICT(user_id) DO UPDATE SET user_name = excluded.user_name, stats_json = excluded.stats_json, updated_at = excluded.updated_at`,
+          )
+            .bind(code, session.user.id, session.user.name, JSON.stringify(stats), nowIso)
+            .run();
+
+          return json({
+            code,
+            shareUrl: `${url.origin}/?share=${code}`,
+            stats,
+            updatedAt: nowIso,
+          });
+        }
+
+        // GET /api/share (get current user's active share link if any)
+        if (url.pathname === '/api/share' && request.method === 'GET') {
+          const session = await getSessionUser(request, env);
+          if (!session) return json({ error: 'Unauthorized' }, 401);
+          await ensureSocialTables(env);
+
+          const row = await env.DB.prepare(
+            'SELECT code, stats_json, updated_at FROM share_links WHERE user_id = ?',
+          )
+            .bind(session.user.id)
+            .first();
+
+          if (!row) return json({ active: false });
+          return json({
+            active: true,
+            code: row.code,
+            shareUrl: `${url.origin}/?share=${row.code}`,
+            stats: JSON.parse(row.stats_json),
+            updatedAt: row.updated_at,
+          });
+        }
+
+        // DELETE /api/share (revoke share link)
+        if (url.pathname === '/api/share' && request.method === 'DELETE') {
+          const session = await getSessionUser(request, env);
+          if (!session) return json({ error: 'Unauthorized' }, 401);
+          await ensureSocialTables(env);
+          await env.DB.prepare('DELETE FROM share_links WHERE user_id = ?')
+            .bind(session.user.id)
+            .run();
+          return json({ ok: true });
+        }
+
+        // GET /api/share/:code (public read-only snapshot)
+        if (url.pathname.startsWith('/api/share/') && request.method === 'GET') {
+          await ensureSocialTables(env);
+          const code = url.pathname.slice('/api/share/'.length).trim().toUpperCase();
+          if (!code) return json({ error: 'Invalid share code.' }, 400);
+
+          const row = await env.DB.prepare(
+            'SELECT code, user_name, stats_json, updated_at FROM share_links WHERE code = ?',
+          )
+            .bind(code)
+            .first();
+
+          if (!row) return json({ error: 'Share link not found or revoked.' }, 404);
+          return json({
+            code: row.code,
+            userName: row.user_name,
+            stats: JSON.parse(row.stats_json),
+            updatedAt: row.updated_at,
+          });
+        }
+
+        // POST /api/groups/create
+        if (url.pathname === '/api/groups/create' && request.method === 'POST') {
+          const session = await getSessionUser(request, env);
+          if (!session) return json({ error: 'Unauthorized' }, 401);
+          await ensureSocialTables(env);
+
+          const body = await request.json().catch(() => null);
+          const name = String(body?.name ?? '').trim();
+          if (name.length < 2) return json({ error: 'Group name is too short.' }, 400);
+
+          const code = generateShortCode(6);
+          const nowIso = new Date().toISOString();
+          await env.DB.prepare(
+            'INSERT INTO study_groups (code, name, created_by, created_at) VALUES (?, ?, ?, ?)',
+          )
+            .bind(code, name, session.user.id, nowIso)
+            .run();
+
+          await env.DB.prepare(
+            `INSERT INTO study_group_members (group_code, user_id, user_name, weekly_focus_min, best_streak, weekly_score, updated_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?)`,
+          )
+            .bind(
+              code,
+              session.user.id,
+              session.user.name,
+              Number(body?.weeklyFocusMin || 0),
+              Number(body?.bestStreak || 0),
+              Number(body?.weeklyScore || 0),
+              nowIso,
+            )
+            .run();
+
+          return json({ ok: true, code, name }, 201);
+        }
+
+        // POST /api/groups/join
+        if (url.pathname === '/api/groups/join' && request.method === 'POST') {
+          const session = await getSessionUser(request, env);
+          if (!session) return json({ error: 'Unauthorized' }, 401);
+          await ensureSocialTables(env);
+
+          const body = await request.json().catch(() => null);
+          const code = String(body?.code ?? '').trim().toUpperCase();
+          if (!code) return json({ error: 'Invite code is required.' }, 400);
+
+          const grp = await env.DB.prepare('SELECT code, name FROM study_groups WHERE code = ?')
+            .bind(code)
+            .first();
+          if (!grp) return json({ error: 'Study group not found.' }, 404);
+
+          const nowIso = new Date().toISOString();
+          await env.DB.prepare(
+            `INSERT INTO study_group_members (group_code, user_id, user_name, weekly_focus_min, best_streak, weekly_score, updated_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?)
+             ON CONFLICT(group_code, user_id) DO UPDATE SET
+               user_name = excluded.user_name,
+               weekly_focus_min = excluded.weekly_focus_min,
+               best_streak = excluded.best_streak,
+               weekly_score = excluded.weekly_score,
+               updated_at = excluded.updated_at`,
+          )
+            .bind(
+              code,
+              session.user.id,
+              session.user.name,
+              Number(body?.weeklyFocusMin || 0),
+              Number(body?.bestStreak || 0),
+              Number(body?.weeklyScore || 0),
+              nowIso,
+            )
+            .run();
+
+          return json({ ok: true, code: grp.code, name: grp.name });
+        }
+
+        // POST /api/groups/sync (refresh user's stats across joined groups)
+        if (url.pathname === '/api/groups/sync' && request.method === 'POST') {
+          const session = await getSessionUser(request, env);
+          if (!session) return json({ error: 'Unauthorized' }, 401);
+          await ensureSocialTables(env);
+
+          const body = await request.json().catch(() => null);
+          const nowIso = new Date().toISOString();
+          await env.DB.prepare(
+            `UPDATE study_group_members
+             SET user_name = ?, weekly_focus_min = ?, best_streak = ?, weekly_score = ?, updated_at = ?
+             WHERE user_id = ?`,
+          )
+            .bind(
+              session.user.name,
+              Number(body?.weeklyFocusMin || 0),
+              Number(body?.bestStreak || 0),
+              Number(body?.weeklyScore || 0),
+              nowIso,
+              session.user.id,
+            )
+            .run();
+
+          return json({ ok: true });
+        }
+
+        // GET /api/groups (user's groups with ranked weekly leaderboard)
+        if (url.pathname === '/api/groups' && request.method === 'GET') {
+          const session = await getSessionUser(request, env);
+          if (!session) return json({ error: 'Unauthorized' }, 401);
+          await ensureSocialTables(env);
+
+          const memberships = await env.DB.prepare(
+            `SELECT g.code, g.name, g.created_at
+             FROM study_group_members m
+             JOIN study_groups g ON g.code = m.group_code
+             WHERE m.user_id = ?`,
+          )
+            .bind(session.user.id)
+            .all();
+
+          const groups = [];
+          for (const g of memberships.results || []) {
+            const membersRes = await env.DB.prepare(
+              `SELECT user_id, user_name, weekly_focus_min, best_streak, weekly_score, updated_at
+               FROM study_group_members
+               WHERE group_code = ?
+               ORDER BY weekly_focus_min DESC, best_streak DESC, weekly_score DESC`,
+            )
+              .bind(g.code)
+              .all();
+            groups.push({
+              code: g.code,
+              name: g.name,
+              members: (membersRes.results || []).map((m) => ({
+                userId: m.user_id,
+                userName: m.user_name,
+                weeklyFocusMin: m.weekly_focus_min,
+                bestStreak: m.best_streak,
+                weeklyScore: m.weekly_score,
+                isMe: m.user_id === session.user.id,
+              })),
+            });
+          }
+
+          return json({ groups });
+        }
+
+        // DELETE /api/groups/:code/leave
+        if (
+          url.pathname.startsWith('/api/groups/') &&
+          url.pathname.endsWith('/leave') &&
+          request.method === 'DELETE'
+        ) {
+          const session = await getSessionUser(request, env);
+          if (!session) return json({ error: 'Unauthorized' }, 401);
+          await ensureSocialTables(env);
+
+          const code = url.pathname
+            .slice('/api/groups/'.length, -'/leave'.length)
+            .trim()
+            .toUpperCase();
+          await env.DB.prepare(
+            'DELETE FROM study_group_members WHERE group_code = ? AND user_id = ?',
+          )
+            .bind(code, session.user.id)
+            .run();
+          return json({ ok: true });
         }
 
         return json({ error: 'Not found' }, 404);

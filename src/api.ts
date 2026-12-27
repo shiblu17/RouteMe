@@ -142,3 +142,79 @@ export function fetchAiBriefingApi(payload: {
     body: JSON.stringify(payload),
   });
 }
+
+export interface ShareStats {
+  weeklyScore: number;
+  bestStreak: number;
+  weeklyFocusMin: number;
+  tasksDone: number;
+  tasksTotal: number;
+  updatedDate: string;
+}
+
+export function getMyShareLinkApi(
+  token: string,
+): Promise<{ active: boolean; code?: string; shareUrl?: string; stats?: ShareStats }> {
+  return apiFetch('/api/share', { method: 'GET' }, token);
+}
+
+export function publishShareLinkApi(
+  token: string,
+  stats: ShareStats,
+): Promise<{ code: string; shareUrl: string; stats: ShareStats }> {
+  return apiFetch('/api/share', { method: 'POST', body: JSON.stringify(stats) }, token);
+}
+
+export function revokeShareLinkApi(token: string): Promise<{ ok: boolean }> {
+  return apiFetch('/api/share', { method: 'DELETE' }, token);
+}
+
+export function fetchPublicShareApi(
+  code: string,
+): Promise<{ code: string; userName: string; stats: ShareStats; updatedAt: string }> {
+  return apiFetch(`/api/share/${encodeURIComponent(code)}`, { method: 'GET' });
+}
+
+export interface StudyGroupMember {
+  userId: string;
+  userName: string;
+  weeklyFocusMin: number;
+  bestStreak: number;
+  weeklyScore: number;
+  isMe: boolean;
+}
+
+export interface StudyGroup {
+  code: string;
+  name: string;
+  members: StudyGroupMember[];
+}
+
+export function getStudyGroupsApi(token: string): Promise<{ groups: StudyGroup[] }> {
+  return apiFetch('/api/groups', { method: 'GET' }, token);
+}
+
+export function createStudyGroupApi(
+  token: string,
+  payload: { name: string; weeklyFocusMin: number; bestStreak: number; weeklyScore: number },
+): Promise<{ ok: boolean; code: string; name: string }> {
+  return apiFetch('/api/groups/create', { method: 'POST', body: JSON.stringify(payload) }, token);
+}
+
+export function joinStudyGroupApi(
+  token: string,
+  payload: { code: string; weeklyFocusMin: number; bestStreak: number; weeklyScore: number },
+): Promise<{ ok: boolean; code: string; name: string }> {
+  return apiFetch('/api/groups/join', { method: 'POST', body: JSON.stringify(payload) }, token);
+}
+
+export function syncStudyGroupsApi(
+  token: string,
+  payload: { weeklyFocusMin: number; bestStreak: number; weeklyScore: number },
+): Promise<{ ok: boolean }> {
+  return apiFetch('/api/groups/sync', { method: 'POST', body: JSON.stringify(payload) }, token);
+}
+
+export function leaveStudyGroupApi(token: string, code: string): Promise<{ ok: boolean }> {
+  return apiFetch(`/api/groups/${encodeURIComponent(code)}/leave`, { method: 'DELETE' }, token);
+}

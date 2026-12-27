@@ -36,6 +36,7 @@ import { TaskCard } from './components/TaskCard';
 import { UpdateBanner } from './components/UpdateBanner';
 import { DateNavBar } from './components/DateNavBar';
 import { DailyBriefingCard } from './components/DailyBriefingCard';
+import { PublicShareView } from './components/PublicShareView';
 import {
   loginApi,
   logoutApi,
@@ -148,6 +149,14 @@ interface ToastState {
 }
 
 export function App() {
+  const [shareCode] = useState<string | null>(() => {
+    try {
+      const code = new URLSearchParams(window.location.search).get('share');
+      return code && code.trim().length >= 4 ? code.trim().toUpperCase() : null;
+    } catch {
+      return null;
+    }
+  });
   const [activeTab, setActiveTab] = useState<ActiveTab>(() => {
     try {
       const endAt = Number(localStorage.getItem('routeme.focus.lockEndAt') || '0');
@@ -1278,6 +1287,10 @@ export function App() {
     });
   };
 
+  if (shareCode) {
+    return <PublicShareView code={shareCode} />;
+  }
+
   if (!authToken || !authUser) {
     return (
       <AuthGate
@@ -1720,6 +1733,7 @@ export function App() {
               />
               <ProgressTab
                 locale={locale}
+                authToken={authToken}
                 selectedDate={selectedDate}
                 tasks={tasks}
                 habits={habits}
