@@ -92,3 +92,41 @@ export interface RemoteAppVersion {
 export function fetchLatestAppVersionApi(): Promise<RemoteAppVersion> {
   return apiFetch<RemoteAppVersion>('/api/app-version', { method: 'GET' });
 }
+
+export interface GeneratedMcq {
+  question: string;
+  options: string[];
+  answerIndex: number;
+  explanation: string;
+}
+
+export function generateStudyQuizApi(payload: {
+  subject: string;
+  chapter: string;
+  notes: string;
+  locale: 'bn' | 'en';
+}): Promise<{ questions: GeneratedMcq[]; provider: string }> {
+  return apiFetch<{ questions: GeneratedMcq[]; provider: string }>('/api/study/generate-quiz', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export interface VoiceParsedTask {
+  title: string;
+  time: string;
+  timeBlock: 'morning' | 'afternoon' | 'evening' | 'night';
+  category: 'personal' | 'work' | 'shopping' | 'health' | 'outside';
+  dayOffset: number;
+  wantAlarm: boolean;
+}
+
+export function parseVoiceTaskApi(
+  transcript: string,
+  todayKey: string,
+): Promise<VoiceParsedTask> {
+  return apiFetch<VoiceParsedTask>('/api/voice/parse', {
+    method: 'POST',
+    body: JSON.stringify({ transcript, todayKey }),
+  });
+}

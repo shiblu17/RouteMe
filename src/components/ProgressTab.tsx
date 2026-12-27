@@ -3,6 +3,7 @@ import {
   BarChart3,
   BookOpen,
   CheckSquare,
+  Download,
   Flame,
   Navigation,
   NotebookPen,
@@ -101,6 +102,77 @@ export function ProgressTab({
   });
   const maxDayMins = Math.max(focusDailyGoalMin, ...last7Days.map((d) => d.mins), 30);
   const weeklyFocusMin = last7Days.reduce((sum, d) => sum + d.mins, 0);
+
+  const last30Days = Array.from({ length: 30 }, (_, i) => {
+    const [sy, sm, sd] = todayKey.split('-').map(Number);
+    const d = new Date(sy, (sm || 1) - 1, sd || 1);
+    d.setDate(d.getDate() - (29 - i));
+    const key = getLocalDateKey(d);
+    const mins = focusSessions
+      .filter((s) => s.date === key)
+      .reduce((sum, s) => sum + s.minutes, 0);
+    const dt = tasks.filter((t) => {
+      if (t.recurrence && t.recurrence !== 'none') return true;
+      return (t.dueDate || t.createdAt.slice(0, 10)) === key;
+    });
+    const dtDone = dt.filter((t) =>
+      t.recurrence && t.recurrence !== 'none' ? t.lastCompletedDate === key : t.completed,
+    ).length;
+    const dtPct = dt.length === 0 ? 0 : Math.round((dtDone / dt.length) * 100);
+    const dhDone = habits.filter((h) => isHabitDoneOn(h, key)).length;
+    const dhPct = habits.length === 0 ? 0 : Math.round((dhDone / habits.length) * 100);
+    const fPct = focusDailyGoalMin === 0 ? 0 : Math.min(100, Math.round((mins / focusDailyGoalMin) * 100));
+    const score = Math.round((dtPct + dhPct + fPct) / 3);
+    return { key, score };
+  });
+
+  const handleDownloadWeeklyCard = () => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 900;
+    canvas.height = 500;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+
+    ctx.fillStyle = '#1C1917';
+    ctx.fillRect(0, 0, 900, 500);
+    ctx.fillStyle = '#C84B31';
+    ctx.fillRect(0, 0, 900, 10);
+
+    ctx.fillStyle = '#E88B72';
+    ctx.font = 'bold 20px sans-serif';
+    ctx.fillText('ROUTEME • WEEKLY REPORT CARD', 48, 66);
+
+    ctx.fillStyle = '#FFFDF9';
+    ctx.font = 'bold 46px sans-serif';
+    ctx.fillText(`${overallScore}% Overall Score`, 48, 128);
+
+    ctx.fillStyle = '#B9AFA2';
+    ctx.font = '20px sans-serif';
+    ctx.fillText(`Date: ${todayKey}  |  Best Streak: ${maxStreak}d  |  Weekly Focus: ${weeklyFocusMin}m`, 48, 168);
+
+    // 7-day bars
+    const barBaseY = 410;
+    const barMaxH = 175;
+    last7Days.forEach((b, i) => {
+      const x = 48 + i * 116;
+      const h = Math.max(12, Math.round((b.score / 100) * barMaxH));
+      ctx.fillStyle = 'rgba(255,253,249,0.12)';
+      ctx.fillRect(x, barBaseY - barMaxH, 76, barMaxH);
+      ctx.fillStyle = b.today ? '#C84B31' : '#2D6A4F';
+      ctx.fillRect(x, barBaseY - h, 76, h);
+      ctx.fillStyle = '#FFFDF9';
+      ctx.font = 'bold 16px sans-serif';
+      ctx.fillText(`${b.score}%`, x + 18, barBaseY - h - 10);
+      ctx.fillStyle = '#D6CEC2';
+      ctx.font = '16px sans-serif';
+      ctx.fillText(b.label, x + 18, barBaseY + 28);
+    });
+
+    const a = document.createElement('a');
+    a.href = canvas.toDataURL('image/png');
+    a.download = `routeme-weekly-${todayKey}.png`;
+    a.click();
+  };
 
   const todayReflection = reflections[todayKey] ?? { wentWell: '', tomorrow: '', updatedAt: '' };
 
@@ -389,13 +461,18 @@ export function ProgressTab({
 
       {/* Real 7-Day Activity Trend Bar Chart */}
       <div className="rm-card rounded-2xl p-4 sm:p-5">
-        <div className="mb-4 flex items-center justify-between">
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
           <h3 className="font-display text-sm font-bold">
             {pickText(locale, 'আসল ৭ দিনের অগ্রগতি', 'Real 7-Day Activity Trend')}
           </h3>
-          <span className="font-mono-num text-[11px] font-medium" style={{ color: 'var(--rm-muted)' }}>
-            {todayKey}: {overallScore}%
-          </span>
+          <button
+            type="button"
+            onClick={handleDownloadWeeklyCard}
+            className="rm-btn-secondary rm-press inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-semibold"
+          >
+            <Download className="h-3 w-3" style={{ color: 'var(--rm-brand)' }} />
+            {pickText(locale, 'রিপোর্ট কার্ড (PNG)', 'Weekly Card (PNG)')}
+          </button>
         </div>
         <div className="grid h-28 grid-cols-7 items-end gap-2">
           {last7Days.map((bar) => (
@@ -422,6 +499,41 @@ export function ProgressTab({
               </span>
             </div>
           ))}
+        </div>
+      </div>
+
+      {/* 30-Day Activity Heatmap (GitHub Style) */}
+      <div className="rm-card rounded-2xl p-4 sm:p-5">
+        <div className="mb-3 flex items-center justify-between">
+          <h3 className="font-display text-sm font-bold">
+            {pickText(locale, '৩০ দিনের অ্যাক্টিভিটি হিটম্যাপ', '30-Day Activity Heatmap')}
+          </h3>
+          <span className="text-[11px]" style={{ color: 'var(--rm-muted)' }}>
+            {pickText(locale, 'গাঢ় = বেশি প্রোডাক্টিভ', 'Darker = higher score')}
+          </span>
+        </div>
+        <div className="grid grid-cols-10 gap-1.5 sm:grid-cols-15">
+          {last30Days.map((cell) => {
+            const bg =
+              cell.score >= 75
+                ? 'var(--rm-pine)'
+                : cell.score >= 45
+                  ? 'color-mix(in srgb, var(--rm-pine) 65%, var(--rm-paper))'
+                  : cell.score > 0
+                    ? 'color-mix(in srgb, var(--rm-pine) 32%, var(--rm-paper))'
+                    : 'var(--rm-surface)';
+            return (
+              <div
+                key={cell.key}
+                title={`${cell.key}: ${cell.score}%`}
+                className="aspect-square rounded-md border"
+                style={{
+                  backgroundColor: bg,
+                  borderColor: cell.key === todayKey ? 'var(--rm-brand)' : 'var(--rm-line)',
+                }}
+              />
+            );
+          })}
         </div>
       </div>
     </div>

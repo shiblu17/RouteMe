@@ -1,5 +1,16 @@
-import { BookOpen, Camera, CheckCircle2, FileText, HelpCircle, Plus, Trash2 } from 'lucide-react';
+import {
+  BookOpen,
+  Camera,
+  CheckCircle2,
+  FileText,
+  HelpCircle,
+  Loader2,
+  Plus,
+  Sparkles,
+  Trash2,
+} from 'lucide-react';
 import { useState, type ChangeEvent, type FormEvent } from 'react';
+import { generateStudyQuizApi, type GeneratedMcq } from '../api';
 import { pickText } from '../i18n';
 import type { Locale, StudyMilestone } from '../types';
 
@@ -32,6 +43,46 @@ export function StudyTab({
   const [quizAnswer, setQuizAnswer] = useState('');
   const [quizError, setQuizError] = useState('');
   const [shakeKey, setShakeKey] = useState(0);
+
+  // AI MCQ Quiz state
+  const [mcqTarget, setMcqTarget] = useState<StudyMilestone | null>(null);
+  const [mcqLoading, setMcqLoading] = useState<string | null>(null);
+  const [mcqQuestions, setMcqQuestions] = useState<GeneratedMcq[]>([]);
+  const [mcqSelections, setMcqSelections] = useState<Record<number, number>>({});
+  const [mcqSubmitted, setMcqSubmitted] = useState(false);
+
+  const handleGenerateAiQuiz = async (item: StudyMilestone) => {
+    setMcqLoading(item.id);
+    try {
+      const res = await generateStudyQuizApi({
+        subject: item.subject,
+        chapter: item.chapter,
+        notes: item.keywords,
+        locale,
+      });
+      if (res.questions.length > 0) {
+        setMcqTarget(item);
+        setMcqQuestions(res.questions);
+        setMcqSelections({});
+        setMcqSubmitted(false);
+        return;
+      }
+      throw new Error('No questions');
+    } catch {
+      // Graceful fallback to recall quiz when offline or AI unavailable
+      setQuizTarget(item);
+      setQuizAnswer('');
+      setQuizError('');
+    } finally {
+      setMcqLoading(null);
+    }
+  };
+
+  const mcqScore = mcqQuestions.reduce(
+    (sum, q, idx) => sum + (mcqSelections[idx] === q.answerIndex ? 1 : 0),
+    0,
+  );
+  const mcqPassNeeded = Math.max(1, Math.ceil(mcqQuestions.length * 0.6));
 
   const handlePdfSelect = (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -266,6 +317,29 @@ export function StudyTab({
 
               <button
                 type="button"
+                onClick={() => handleGenerateAiQuiz(item)}
+                disabled={mcqLoading === item.id}
+                className="rm-press inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold hover:opacity-90 disabled:opacity-60"
+                style={{
+                  backgroundColor: 'var(--rm-ink)',
+                  borderColor: 'var(--rm-ink)',
+                  color: 'var(--rm-paper)',
+                }}
+              >
+                {mcqLoading === item.id ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Sparkles className="h-3.5 w-3.5" style={{ color: '#E5B869' }} />
+                )}
+                <span>
+                  {mcqLoading === item.id
+                    ? pickText(locale, 'তৈরি হচ্ছে...', 'Generating...')
+                    : pickText(locale, 'AI MCQ কুইজ', 'AI MCQ Quiz')}
+                </span>
+              </button>
+
+              <button
+                type="button"
                 onClick={() => {
                   setQuizTarget(item);
                   setQuizAnswer('');
@@ -349,6 +423,143 @@ export function StudyTab({
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* AI Generated MCQ Quiz Modal */}
+      {mcqTarget && mcqQuestions.length > 0 && (
+        <div className="rm-backdrop-in fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
+          <div className="rm-card rm-modal-in max-h-[88vh] w-full max-w-lg space-y-4 overflow-y-auto rounded-2xl p-5 shadow-2xl">
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <p
+                  className="inline-flex items-center gap-1 text-[11px] font-bold uppercase tracking-wider"
+                  style={{ color: 'var(--rm-brand)' }}
+                >
+                  <Sparkles className="h-3 w-3" />
+                  {pickText(locale, 'AI MCQ কুইজ', 'AI MCQ Quiz')}
+                </p>
+                <h3 className="font-display text-lg font-bold">{mcqTarget.chapter}</h3>
+              </div>
+              <span className="font-mono-num rounded-full border px-2.5 py-0.5 text-xs font-bold" style={{ borderColor: 'var(--rm-line)' }}>
+                {mcqSubmitted
+                  ? `${mcqScore}/${mcqQuestions.length}`
+                  : `${Object.keys(mcqSelections).length}/${mcqQuestions.length}`}
+              </span>
+            </div>
+
+            <div className="space-y-4">
+              {mcqQuestions.map((q, qIdx) => {
+                const picked = mcqSelections[qIdx];
+                return (
+                  <div
+                    key={qIdx}
+                    className="space-y-2 rounded-xl border p-3"
+                    style={{ backgroundColor: 'var(--rm-paper)', borderColor: 'var(--rm-line)' }}
+                  >
+                    <p className="text-xs font-bold leading-snug sm:text-sm">
+                      {qIdx + 1}. {q.question}
+                    </p>
+                    <div className="grid grid-cols-1 gap-1.5">
+                      {q.options.map((opt, oIdx) => {
+                        const isSelected = picked === oIdx;
+                        const isCorrect = oIdx === q.answerIndex;
+                        let styleObj: Record<string, string> = {
+                          backgroundColor: 'var(--rm-card)',
+                          borderColor: 'var(--rm-line)',
+                        };
+                        if (mcqSubmitted) {
+                          if (isCorrect) {
+                            styleObj = {
+                              backgroundColor: 'var(--rm-pine-soft)',
+                              borderColor: 'var(--rm-pine)',
+                              color: 'var(--rm-pine)',
+                            };
+                          } else if (isSelected && !isCorrect) {
+                            styleObj = {
+                              backgroundColor: 'var(--rm-brand-soft)',
+                              borderColor: 'var(--rm-brand)',
+                              color: 'var(--rm-brand)',
+                            };
+                          }
+                        } else if (isSelected) {
+                          styleObj = {
+                            backgroundColor: 'var(--rm-ochre-soft)',
+                            borderColor: 'var(--rm-ochre)',
+                            color: 'var(--rm-ochre)',
+                          };
+                        }
+                        return (
+                          <button
+                            key={oIdx}
+                            type="button"
+                            disabled={mcqSubmitted}
+                            onClick={() =>
+                              setMcqSelections((prev) => ({ ...prev, [qIdx]: oIdx }))
+                            }
+                            className="rounded-lg border px-3 py-2 text-left text-xs font-medium transition"
+                            style={styleObj}
+                          >
+                            {opt}
+                          </button>
+                        );
+                      })}
+                    </div>
+                    {mcqSubmitted && q.explanation && (
+                      <p className="text-[11px] leading-snug" style={{ color: 'var(--rm-muted)' }}>
+                        {q.explanation}
+                      </p>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-3" style={{ borderColor: 'var(--rm-line)' }}>
+              {mcqSubmitted ? (
+                <p
+                  className="text-xs font-bold"
+                  style={{ color: mcqScore >= mcqPassNeeded ? 'var(--rm-pine)' : 'var(--rm-brand)' }}
+                >
+                  {mcqScore >= mcqPassNeeded
+                    ? pickText(locale, `পাস! স্কোর ${mcqScore}/${mcqQuestions.length}`, `Passed! Score ${mcqScore}/${mcqQuestions.length}`)
+                    : pickText(locale, `আবার চেষ্টা করুন (${mcqPassNeeded}+ দরকার)`, `Try again (need ${mcqPassNeeded}+)`)}
+                </p>
+              ) : (
+                <span className="text-[11px]" style={{ color: 'var(--rm-muted)' }}>
+                  {pickText(locale, `পাস করতে ${mcqPassNeeded}+ সঠিক উত্তর দিন`, `Need ${mcqPassNeeded}+ correct to pass`)}
+                </span>
+              )}
+
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMcqTarget(null);
+                    setMcqQuestions([]);
+                  }}
+                  className="rm-btn-secondary rm-press rounded-lg px-3 py-2 text-xs font-semibold"
+                >
+                  {pickText(locale, 'বন্ধ করুন', 'Close')}
+                </button>
+                {!mcqSubmitted ? (
+                  <button
+                    type="button"
+                    disabled={Object.keys(mcqSelections).length < mcqQuestions.length}
+                    onClick={() => {
+                      setMcqSubmitted(true);
+                      if (mcqScore >= mcqPassNeeded) {
+                        onMarkQuizPassed(mcqTarget.id);
+                      }
+                    }}
+                    className="rm-btn-primary rounded-lg px-4 py-2 text-xs font-semibold disabled:opacity-45"
+                  >
+                    {pickText(locale, 'উত্তর যাচাই করুন', 'Submit Quiz')}
+                  </button>
+                ) : null}
+              </div>
+            </div>
           </div>
         </div>
       )}

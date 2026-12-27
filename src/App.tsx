@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AccountModal, type SyncStatus } from './components/AccountModal';
+import { AppLockGate } from './components/AppLockGate';
 import {
   AlarmRingingModal,
   createAlarmChallenge,
@@ -52,6 +53,7 @@ import {
   stopNativeAlarm,
   syncNativeAlarm,
   testNativeAlarmSound,
+  updateNativeHomeWidget,
 } from './nativeAlarm';
 import { triggerRingtoneBurst } from './ringtones';
 import {
@@ -64,6 +66,7 @@ import {
   clearUserDataStorage,
   getLocalDateKey,
   loadAlarms,
+  loadAppPinHash,
   loadAuthToken,
   loadAuthUser,
   loadClockFormat,
@@ -71,6 +74,7 @@ import {
   loadFocusSessions,
   loadHabits,
   loadLocale,
+  loadNightlyReminder,
   loadOnboardingDone,
   loadReflections,
   loadRouteStops,
@@ -80,6 +84,7 @@ import {
   loadTheme,
   loadWakeCheckPending,
   saveAlarms,
+  saveAppPinHash,
   saveAuthToken,
   saveAuthUser,
   saveClockFormat,
@@ -87,6 +92,7 @@ import {
   saveFocusSessions,
   saveHabits,
   saveLocale,
+  saveNightlyReminder,
   saveOnboardingDone,
   saveReflections,
   saveRouteStops,
@@ -107,6 +113,7 @@ import type {
   DailyReflection,
   FocusSession,
   Habit,
+  HabitCategory,
   Locale,
   RouteStop,
   StudyMilestone,
@@ -158,6 +165,10 @@ export function App() {
     loadWakeCheckPending,
   );
   const [wakeCheckDue, setWakeCheckDue] = useState(false);
+  const [appPinHash, setAppPinHash] = useState<string | null>(loadAppPinHash);
+  const [pinUnlocked, setPinUnlocked] = useState(() => !loadAppPinHash());
+  const [nightlyReminder, setNightlyReminder] = useState<boolean>(loadNightlyReminder);
+  const nightlyRemindedDateRef = useRef<string>('');
   const [theme, setTheme] = useState<ThemeMode>(loadTheme);
   const [locale, setLocale] = useState<Locale>(loadLocale);
   const [clockFormat, setClockFormat] = useState<ClockFormat>(loadClockFormat);
@@ -485,6 +496,52 @@ export function App() {
   useEffect(() => saveFocusDailyGoal(focusDailyGoalMin), [focusDailyGoalMin]);
   useEffect(() => saveReflections(reflections), [reflections]);
   useEffect(() => saveWakeCheckPending(wakeCheckPending), [wakeCheckPending]);
+  useEffect(() => saveAppPinHash(appPinHash), [appPinHash]);
+  useEffect(() => saveNightlyReminder(nightlyReminder), [nightlyReminder]);
+
+  // Sync live stats to Android Home Screen Widget
+  useEffect(() => {
+    if (!isNativeAlarmSupported()) return;
+    const today = getLocalDateKey();
+    const todayTasks = tasks.filter(
+      (t) => (t.recurrence && t.recurrence !== 'none') || (t.dueDate || t.createdAt.slice(0, 10)) === today,
+    );
+    const doneCount = todayTasks.filter((t) => t.completed).length;
+    const focusMin = focusSessions
+      .filter((s) => s.date === today)
+      .reduce((sum, s) => sum + s.minutes, 0);
+    const nextEnabled = alarms.find((a) => a.enabled);
+    updateNativeHomeWidget(
+      `Tasks: ${doneCount} / ${todayTasks.length}`,
+      `Focus today: ${focusMin}m`,
+      nextEnabled ? `Alarm ${nextEnabled.time}` : 'No Alarm',
+    );
+  }, [tasks, focusSessions, alarms]);
+
+  // Gentle 10 PM nightly reflection reminder when app is open
+  useEffect(() => {
+    if (!nightlyReminder) return;
+    const check = () => {
+      const now = new Date();
+      const today = getLocalDateKey(now);
+      if (now.getHours() >= 22 && nightlyRemindedDateRef.current !== today) {
+        const ref = reflections[today];
+        if (!ref || (!ref.wentWell.trim() && !ref.tomorrow.trim())) {
+          nightlyRemindedDateRef.current = today;
+          showToast(
+            pickText(
+              locale,
+              'রাত ১০টা! আজকের ডেইলি রিফ্লেকশন লিখতে ভুলবেন না',
+              '10 PM reminder: jot down today’s reflection',
+            ),
+          );
+        }
+      }
+    };
+    check();
+    const id = window.setInterval(check, 60 * 1000);
+    return () => window.clearInterval(id);
+  }, [nightlyReminder, reflections, locale]);
 
   // Auto-reset completed recurring tasks on a new day / week
   useEffect(() => {
@@ -858,12 +915,27 @@ export function App() {
     });
   };
 
-  const handleAddHabit = (title: string) => {
+  const handleAddHabit = (title: string, category: HabitCategory = 'routine') => {
     setHabits((prev) => [
-      { id: makeId(), title, streak: 0, lastCompletedDate: null, createdAt: new Date().toISOString() },
+      {
+        id: makeId(),
+        title,
+        category,
+        streak: 0,
+        lastCompletedDate: null,
+        completedDates: [],
+        createdAt: new Date().toISOString(),
+      },
       ...prev,
     ]);
     showToast(pickText(locale, 'নতুন অভ্যাস যোগ হয়েছে', 'Habit added'));
+  };
+
+  const handleUpdateHabit = (id: string, title: string, category: HabitCategory) => {
+    setHabits((prev) =>
+      prev.map((h) => (h.id === id ? { ...h, title, category } : h)),
+    );
+    showToast(pickText(locale, 'অভ্যাস আপডেট হয়েছে', 'Habit updated'));
   };
 
   const handleToggleHabitDate = (id: string, dateKey: string) => {
@@ -1178,6 +1250,16 @@ export function App() {
         onToggleTheme={() => setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'))}
         onLogin={handleLogin}
         onSignup={handleSignup}
+      />
+    );
+  }
+
+  if (appPinHash && !pinUnlocked) {
+    return (
+      <AppLockGate
+        expectedHash={appPinHash}
+        locale={locale}
+        onUnlock={() => setPinUnlocked(true)}
       />
     );
   }
@@ -1523,6 +1605,7 @@ export function App() {
                 selectedDate={selectedDate}
                 locale={locale}
                 onAddHabit={handleAddHabit}
+                onUpdateHabit={handleUpdateHabit}
                 onToggleHabitDate={handleToggleHabitDate}
                 onDeleteHabit={handleDeleteHabit}
               />
@@ -1636,6 +1719,18 @@ export function App() {
           onCheckUpdate={handleManualUpdateCheck}
           onExportBackup={handleExportBackup}
           onImportBackup={handleImportBackup}
+          hasPinLock={Boolean(appPinHash)}
+          onSetPinHash={(hash) => {
+            setAppPinHash(hash);
+            setPinUnlocked(true);
+            showToast(
+              hash
+                ? pickText(locale, 'অ্যাপ PIN লক চালু হয়েছে', 'App PIN Lock enabled')
+                : pickText(locale, 'অ্যাপ PIN লক বন্ধ করা হয়েছে', 'App PIN Lock removed'),
+            );
+          }}
+          nightlyReminder={nightlyReminder}
+          onToggleNightlyReminder={setNightlyReminder}
         />
       )}
 

@@ -29,9 +29,12 @@ export interface Task {
   createdAt: string;
 }
 
+export type HabitCategory = 'health' | 'study' | 'routine' | 'faith' | 'personal';
+
 export interface Habit {
   id: string;
   title: string;
+  category?: HabitCategory;
   streak: number;
   lastCompletedDate: string | null; // YYYY-MM-DD
   completedDates?: string[]; // YYYY-MM-DD history

@@ -122,16 +122,16 @@ export default {
 
           const origin = url.origin;
           return json({
-            versionCode: 9,
-            versionName: '1.8',
+            versionCode: 10,
+            versionName: '2.0',
             downloadUrl:
               'https://github.com/shiblu17/RouteMe/releases/latest/download/RouteMe.apk',
             webHash: ota?.webHash || null,
             webBundleSize: ota?.size || null,
             webBundleUrl: ota?.webHash ? `${origin}/ota/bundle.zip?v=${ota.webHash}` : null,
             notes: {
-              bn: 'সব বাগ ফিক্স (v1.8): নেটিভ অ্যালার্ম repeatDays/Gradual/BootReceiver, অ্যালার্ম এডিট, রুট স্টপ রিঅর্ডার, রিভিশন তারিখ, কুইজ হিন্ট মাস্কিং ও ফোকাস ডিস্ট্র্যাকশন সেভ।',
-              en: 'Full bugfix release (v1.8): native repeatDays/Gradual/BootReceiver, Edit Alarm, date-scoped Route reorder, revision dueDates, masked quiz hints & focus distraction logging.',
+              bn: 'RouteMe v2.0: AI MCQ স্টাডি কুইজ, ভয়েস টাস্ক যোগ, Android হোমস্ক্রিন উইজেট, ৩০ দিনের হিটম্যাপ, PNG রিপোর্ট কার্ড, হ্যাবিট এডিট/ক্যাটাগরি ও PIN অ্যাপ লক!',
+              en: 'RouteMe v2.0: AI MCQ Study Quiz, Voice Quick Add, Android Home Screen Widget, 30-day Heatmap, PNG Report Card, Habit Edit/Categories & PIN App Lock!',
             },
             updatedAt: ota?.builtAt || '2026-12-27',
           });
@@ -293,6 +293,171 @@ export default {
             .run();
 
           return json({ ok: true, updatedAt });
+        }
+
+        // POST /api/study/generate-quiz (Cloudflare Workers AI with optional Gemini fallback)
+        if (url.pathname === '/api/study/generate-quiz' && request.method === 'POST') {
+          const body = await request.json().catch(() => null);
+          const subject = String(body?.subject ?? '').trim();
+          const chapter = String(body?.chapter ?? '').trim();
+          const notes = String(body?.notes ?? '').trim();
+          const locale = body?.locale === 'en' ? 'en' : 'bn';
+
+          if (!subject && !chapter) {
+            return json({ error: 'Subject or chapter is required.' }, 400);
+          }
+
+          const langName = locale === 'en' ? 'English' : 'Bengali (Bangla)';
+          const prompt = `Generate exactly 5 concise multiple-choice quiz questions in ${langName} for studying:
+Subject: ${subject}
+Chapter/Topic: ${chapter}
+Key terms/notes: ${notes || chapter}
+
+Return ONLY valid JSON array with no markdown fences, matching:
+[{"question":"...","options":["A","B","C","D"],"answerIndex":0,"explanation":"short 1-line reason"}]`;
+
+          let questions = null;
+          let provider = 'fallback';
+
+          try {
+            if (env.GEMINI_API_KEY) {
+              const gRes = await fetch(
+                `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${env.GEMINI_API_KEY}`,
+                {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({
+                    contents: [{ parts: [{ text: prompt }] }],
+                    generationConfig: { responseMimeType: 'application/json', temperature: 0.4 },
+                  }),
+                },
+              );
+              if (gRes.ok) {
+                const gData = await gRes.json();
+                const rawText = gData?.candidates?.[0]?.content?.parts?.[0]?.text || '';
+                const parsed = JSON.parse(rawText);
+                if (Array.isArray(parsed) && parsed.length >= 3) {
+                  questions = parsed.slice(0, 5);
+                  provider = 'gemini';
+                }
+              }
+            }
+          } catch {
+            // Fall through to Workers AI
+          }
+
+          if (!questions && env.AI) {
+            try {
+              const aiRes = await env.AI.run('@cf/meta/llama-3.1-8b-instruct-fast', {
+                messages: [
+                  {
+                    role: 'system',
+                    content:
+                      'You are a strict JSON quiz generator. Output ONLY a raw JSON array of 5 MCQ objects. No prose, no markdown.',
+                  },
+                  { role: 'user', content: prompt },
+                ],
+                max_tokens: 1200,
+              });
+              const text = String(aiRes?.response ?? aiRes ?? '').trim();
+              const start = text.indexOf('[');
+              const end = text.lastIndexOf(']');
+              if (start !== -1 && end > start) {
+                const parsed = JSON.parse(text.slice(start, end + 1));
+                if (Array.isArray(parsed) && parsed.length >= 3) {
+                  questions = parsed.slice(0, 5);
+                  provider = 'workers-ai';
+                }
+              }
+            } catch {
+              // Fall through cleanly
+            }
+          }
+
+          if (!questions) {
+            return json({ error: 'AI quiz temporarily unavailable. Use recall quiz.' }, 503);
+          }
+
+          const sanitized = questions
+            .map((q) => {
+              const options = Array.isArray(q?.options) ? q.options.slice(0, 4).map(String) : [];
+              const answerIndex = Number(q?.answerIndex);
+              if (!q?.question || options.length < 2 || Number.isNaN(answerIndex)) return null;
+              return {
+                question: String(q.question),
+                options,
+                answerIndex: Math.max(0, Math.min(options.length - 1, answerIndex)),
+                explanation: String(q.explanation || ''),
+              };
+            })
+            .filter(Boolean);
+
+          if (sanitized.length === 0) {
+            return json({ error: 'Could not parse valid quiz questions.' }, 502);
+          }
+
+          return json({ questions: sanitized, provider });
+        }
+
+        // POST /api/voice/parse (parse spoken Bangla/English task/alarm text)
+        if (url.pathname === '/api/voice/parse' && request.method === 'POST') {
+          const body = await request.json().catch(() => null);
+          const transcript = String(body?.transcript ?? '').trim();
+          const todayKey = String(body?.todayKey ?? new Date().toISOString().slice(0, 10));
+          if (!transcript) {
+            return json({ error: 'Transcript is required.' }, 400);
+          }
+
+          let parsed = null;
+          if (env.AI) {
+            try {
+              const aiRes = await env.AI.run('@cf/meta/llama-3.1-8b-instruct-fast', {
+                messages: [
+                  {
+                    role: 'system',
+                    content:
+                      'Extract structured task JSON from Bangla or English speech. Return ONLY raw JSON object: {"title":"string","time":"HH:MM or empty","timeBlock":"morning|afternoon|evening|night","category":"personal|work|shopping|health|outside","dayOffset":0 or 1,"wantAlarm":boolean}.',
+                  },
+                  { role: 'user', content: `Today is ${todayKey}. Speech: "${transcript}"` },
+                ],
+                max_tokens: 200,
+              });
+              const text = String(aiRes?.response ?? aiRes ?? '').trim();
+              const start = text.indexOf('{');
+              const end = text.lastIndexOf('}');
+              if (start !== -1 && end > start) {
+                parsed = JSON.parse(text.slice(start, end + 1));
+              }
+            } catch {
+              parsed = null;
+            }
+          }
+
+          if (!parsed || typeof parsed.title !== 'string') {
+            return json({
+              title: transcript,
+              time: '',
+              timeBlock: 'morning',
+              category: 'personal',
+              dayOffset: 0,
+              wantAlarm: false,
+              provider: 'fallback',
+            });
+          }
+
+          return json({
+            title: String(parsed.title || transcript).trim(),
+            time: typeof parsed.time === 'string' && /^\d{2}:\d{2}$/.test(parsed.time) ? parsed.time : '',
+            timeBlock: ['morning', 'afternoon', 'evening', 'night'].includes(parsed.timeBlock)
+              ? parsed.timeBlock
+              : 'morning',
+            category: ['personal', 'work', 'shopping', 'health', 'outside'].includes(parsed.category)
+              ? parsed.category
+              : 'personal',
+            dayOffset: Number(parsed.dayOffset) === 1 ? 1 : 0,
+            wantAlarm: Boolean(parsed.wantAlarm),
+            provider: 'workers-ai',
+          });
         }
 
         return json({ error: 'Not found' }, 404);

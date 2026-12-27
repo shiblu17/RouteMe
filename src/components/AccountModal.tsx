@@ -1,8 +1,10 @@
 import {
+  Bell,
   Clock,
   Cloud,
   CloudOff,
   Download,
+  Lock,
   LogOut,
   RefreshCw,
   ShieldCheck,
@@ -15,6 +17,7 @@ import type { RemoteAppVersion } from '../api';
 import { pickText } from '../i18n';
 import { isNativeAlarmSupported } from '../nativeAlarm';
 import type { AuthUser, ClockFormat, Locale } from '../types';
+import { hashPin } from './AppLockGate';
 
 export type SyncStatus = 'idle' | 'syncing' | 'synced' | 'error';
 
@@ -37,6 +40,10 @@ interface AccountModalProps {
   onCheckUpdate: () => Promise<void>;
   onExportBackup: () => void;
   onImportBackup: (file: File) => void;
+  hasPinLock: boolean;
+  onSetPinHash: (hash: string | null) => void;
+  nightlyReminder: boolean;
+  onToggleNightlyReminder: (enabled: boolean) => void;
 }
 
 export function AccountModal({
@@ -58,8 +65,14 @@ export function AccountModal({
   onCheckUpdate,
   onExportBackup,
   onImportBackup,
+  hasPinLock,
+  onSetPinHash,
+  nightlyReminder,
+  onToggleNightlyReminder,
 }: AccountModalProps) {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const [pinDraft, setPinDraft] = useState('');
+  const [showPinInput, setShowPinInput] = useState(false);
   const [mode, setMode] = useState<'login' | 'signup'>('login');
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
@@ -370,6 +383,75 @@ export function AccountModal({
               </button>
             )}
           </div>
+
+          {user && (
+            <div className="space-y-2">
+              <div className="flex items-center justify-between gap-2 rounded-xl border px-3 py-2 text-xs" style={{ backgroundColor: 'var(--rm-paper)', borderColor: 'var(--rm-line)' }}>
+                <span className="flex items-center gap-1.5 font-semibold">
+                  <Lock className="h-3.5 w-3.5" style={{ color: 'var(--rm-brand)' }} />
+                  {pickText(locale, 'অ্যাপ PIN লক', 'App PIN Lock')}
+                </span>
+                {hasPinLock ? (
+                  <button
+                    type="button"
+                    onClick={() => onSetPinHash(null)}
+                    className="rounded-lg px-2.5 py-1 text-[11px] font-bold"
+                    style={{ backgroundColor: 'var(--rm-brand-soft)', color: 'var(--rm-brand)' }}
+                  >
+                    {pickText(locale, 'লক বন্ধ করুন', 'Remove PIN')}
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setShowPinInput((v) => !v)}
+                    className="rm-btn-secondary rounded-lg px-2.5 py-1 text-[11px] font-semibold"
+                  >
+                    {pickText(locale, 'PIN সেট করুন', 'Set 4-Digit PIN')}
+                  </button>
+                )}
+              </div>
+
+              {showPinInput && !hasPinLock && (
+                <div className="flex items-center gap-2">
+                  <input
+                    type="password"
+                    inputMode="numeric"
+                    maxLength={4}
+                    value={pinDraft}
+                    onChange={(e) => setPinDraft(e.target.value.replace(/\D/g, '').slice(0, 4))}
+                    placeholder={pickText(locale, '৪ সংখ্যার PIN', '4-digit PIN')}
+                    className="rm-input font-mono-num flex-1 rounded-lg px-3 py-1.5 text-xs"
+                  />
+                  <button
+                    type="button"
+                    disabled={pinDraft.length !== 4}
+                    onClick={async () => {
+                      const hashed = await hashPin(pinDraft);
+                      onSetPinHash(hashed);
+                      setPinDraft('');
+                      setShowPinInput(false);
+                    }}
+                    className="rm-btn-primary rounded-lg px-3 py-1.5 text-xs font-semibold disabled:opacity-45"
+                  >
+                    {pickText(locale, 'সেভ', 'Save')}
+                  </button>
+                </div>
+              )}
+
+              <label className="flex cursor-pointer items-center justify-between gap-2 rounded-xl border px-3 py-2 text-xs" style={{ backgroundColor: 'var(--rm-paper)', borderColor: 'var(--rm-line)' }}>
+                <span className="flex items-center gap-1.5 font-semibold">
+                  <Bell className="h-3.5 w-3.5" style={{ color: 'var(--rm-ochre)' }} />
+                  {pickText(locale, 'রাত ১০টা ডায়েরি রিমাইন্ডার', '10 PM Reflection Reminder')}
+                </span>
+                <input
+                  type="checkbox"
+                  checked={nightlyReminder}
+                  onChange={(e) => onToggleNightlyReminder(e.target.checked)}
+                  className="h-4 w-4 rounded accent-[#C84B31]"
+                />
+              </label>
+            </div>
+          )}
 
           {user && (
             <div className="grid grid-cols-2 gap-2">

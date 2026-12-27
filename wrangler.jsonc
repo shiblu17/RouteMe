@@ -15,5 +15,8 @@
       "database_name": "routeme-db",
       "database_id": "5a0f7c57-1190-443e-94ce-9510ba498510"
     }
-  ]
+  ],
+  "ai": {
+    "binding": "AI"
+  }
 }

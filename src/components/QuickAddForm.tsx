@@ -1,8 +1,21 @@
-import { ChevronDown, ChevronUp, MapPin, Plus, Repeat, Star } from 'lucide-react';
+import { ChevronDown, ChevronUp, Loader2, MapPin, Mic, MicOff, Plus, Repeat, Star } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
+import { parseVoiceTaskApi } from '../api';
 import { CATEGORIES, PRIORITIES, TIME_BLOCKS } from '../constants';
 import { CATEGORY_LABELS, PRIORITY_LABELS, TIME_BLOCK_LABELS, pickText } from '../i18n';
+import { getLocalDateKey } from '../storage';
 import type { Category, Locale, Priority, Task, TaskRecurrence, TimeBlock } from '../types';
+
+interface SpeechRecognitionInstance {
+  lang: string;
+  interimResults: boolean;
+  maxAlternatives: number;
+  start: () => void;
+  stop: () => void;
+  onresult: ((event: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void) | null;
+  onerror: (() => void) | null;
+  onend: (() => void) | null;
+}
 
 interface QuickAddFormProps {
   locale: Locale;
@@ -20,6 +33,50 @@ export function QuickAddForm({ locale, onAddTask, topPriorityCount }: QuickAddFo
   const [notes, setNotes] = useState('');
   const [recurrence, setRecurrence] = useState<TaskRecurrence>('none');
   const [showOptions, setShowOptions] = useState(false);
+  const [listening, setListening] = useState(false);
+  const [parsingVoice, setParsingVoice] = useState(false);
+
+  const handleVoiceInput = () => {
+    const win = window as unknown as {
+      SpeechRecognition?: new () => SpeechRecognitionInstance;
+      webkitSpeechRecognition?: new () => SpeechRecognitionInstance;
+    };
+    const SR = win.SpeechRecognition || win.webkitSpeechRecognition;
+    if (!SR) {
+      setTitle(pickText(locale, 'এই ব্রাউজারে ভয়েস সাপোর্ট নেই', 'Voice input not supported here'));
+      return;
+    }
+    const rec = new SR();
+    rec.lang = locale === 'en' ? 'en-US' : 'bn-BD';
+    rec.interimResults = false;
+    rec.maxAlternatives = 1;
+    setListening(true);
+
+    rec.onresult = async (event) => {
+      const spoken = event.results?.[0]?.[0]?.transcript?.trim() || '';
+      setListening(false);
+      if (!spoken) return;
+      setTitle(spoken);
+      setParsingVoice(true);
+      try {
+        const parsed = await parseVoiceTaskApi(spoken, getLocalDateKey());
+        if (parsed.title) setTitle(parsed.title);
+        setTimeBlock(parsed.timeBlock);
+        setCategory(parsed.category);
+        if (parsed.time) {
+          setNotes(parsed.time);
+        }
+        setShowOptions(true);
+      } catch {
+        // Keep raw transcript cleanly
+      } finally {
+        setParsingVoice(false);
+      }
+    };
+    rec.onerror = () => setListening(false);
+    rec.onend = () => setListening(false);
+    rec.start();
+  };
 
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
@@ -59,6 +116,23 @@ export function QuickAddForm({ locale, onAddTask, topPriorityCount }: QuickAddFo
           className="rm-input flex-1 rounded-xl px-4 py-2.5 text-sm"
         />
         <div className="flex gap-2">
+          <button
+            type="button"
+            onClick={handleVoiceInput}
+            disabled={listening || parsingVoice}
+            title={pickText(locale, 'মুখে বলে কাজ যোগ করুন', 'Add task by voice')}
+            aria-label={pickText(locale, 'ভয়েস ইনপুট', 'Voice input')}
+            className="rm-btn-secondary rm-press flex items-center justify-center rounded-xl px-3 py-2.5 text-xs font-semibold"
+            style={listening ? { borderColor: 'var(--rm-brand)', color: 'var(--rm-brand)' } : undefined}
+          >
+            {parsingVoice ? (
+              <Loader2 className="h-4 w-4 animate-spin" />
+            ) : listening ? (
+              <MicOff className="h-4 w-4" />
+            ) : (
+              <Mic className="h-4 w-4" />
+            )}
+          </button>
           <button
             type="button"
             onClick={() => setShowOptions((prev) => !prev)}

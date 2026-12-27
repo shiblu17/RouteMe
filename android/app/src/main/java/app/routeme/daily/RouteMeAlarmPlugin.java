@@ -221,6 +221,17 @@ public class RouteMeAlarmPlugin extends Plugin {
     }
 
     @PluginMethod
+    public void updateHomeWidget(PluginCall call) {
+        String tasksText = call.getString("tasksText", "Tasks: 0 / 0");
+        String focusText = call.getString("focusText", "Focus today: 0m");
+        String alarmText = call.getString("alarmText", "No Alarm");
+        try {
+            RouteMeWidgetProvider.saveAndRefresh(getContext(), tasksText, focusText, alarmText);
+        } catch (Exception ignored) {}
+        call.resolve();
+    }
+
+    @PluginMethod
     public void setFocusMode(PluginCall call) {
         boolean active = Boolean.TRUE.equals(call.getBoolean("active", false));
         boolean enableDnd = Boolean.TRUE.equals(call.getBoolean("enableDnd", false));

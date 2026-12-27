@@ -29,6 +29,8 @@ const FOCUS_SESSIONS_KEY = 'routeme_focus_sessions_v1';
 const FOCUS_GOAL_KEY = 'routeme_focus_goal_v1';
 const REFLECTIONS_KEY = 'routeme_reflections_v1';
 const WAKE_CHECK_KEY = 'routeme_wake_check_v1';
+const APP_PIN_HASH_KEY = 'routeme_app_pin_hash_v1';
+const NIGHTLY_REMINDER_KEY = 'routeme_nightly_reminder_v1';
 
 export function getLocalDateKey(date: Date = new Date()): string {
   const year = date.getFullYear();
@@ -299,6 +301,40 @@ export function saveWakeCheckPending(item: WakeCheckPending | null): void {
   try {
     if (item) localStorage.setItem(WAKE_CHECK_KEY, JSON.stringify(item));
     else localStorage.removeItem(WAKE_CHECK_KEY);
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+export function loadAppPinHash(): string | null {
+  try {
+    return localStorage.getItem(APP_PIN_HASH_KEY);
+  } catch {
+    return null;
+  }
+}
+
+export function saveAppPinHash(hash: string | null): void {
+  try {
+    if (hash) localStorage.setItem(APP_PIN_HASH_KEY, hash);
+    else localStorage.removeItem(APP_PIN_HASH_KEY);
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+export function loadNightlyReminder(): boolean {
+  try {
+    return localStorage.getItem(NIGHTLY_REMINDER_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+export function saveNightlyReminder(enabled: boolean): void {
+  try {
+    if (enabled) localStorage.setItem(NIGHTLY_REMINDER_KEY, '1');
+    else localStorage.removeItem(NIGHTLY_REMINDER_KEY);
   } catch {
     // Ignore storage errors
   }

@@ -66,6 +66,11 @@ interface RouteMeAlarmNative {
   applyOtaUpdate(opts: { bundleUrl: string; webHash: string }): Promise<NativeOtaResult>;
   getDndStatus(): Promise<DndStatus>;
   requestDndPermission(): Promise<void>;
+  updateHomeWidget(opts: {
+    tasksText: string;
+    focusText: string;
+    alarmText: string;
+  }): Promise<void>;
   setFocusMode(opts: {
     active: boolean;
     enableDnd: boolean;
@@ -211,6 +216,19 @@ export async function requestNativeDndPermission(): Promise<void> {
   if (!isNativeAlarmSupported()) return;
   try {
     await NativePlugin.requestDndPermission();
+  } catch {
+    // Ignore
+  }
+}
+
+export async function updateNativeHomeWidget(
+  tasksText: string,
+  focusText: string,
+  alarmText: string,
+): Promise<void> {
+  if (!isNativeAlarmSupported()) return;
+  try {
+    await NativePlugin.updateHomeWidget({ tasksText, focusText, alarmText });
   } catch {
     // Ignore
   }
