@@ -877,6 +877,65 @@ Allowed action types:
             }
           }
 
+          // 2.5) Guaranteed Stage-2 extractor: if user asked for a plan/routine/attachment and model left proposedActions empty
+          const isPlanningIntent =
+            Boolean(attachment) ||
+            /রুটিন|প্লান|প্ল্যান|শিডিউল|সাজিয়ে|অ্যালার্ম|এলার্ম|টাস্ক|অভ্যাস|হ্যাবিট|স্টাডি|মাইলস্টোন|routine|plan|schedule|alarm|task|habit|milestone|goal|wake up/i.test(
+              `${effectiveMessage}\n${attachedText}`,
+            );
+          if (result && result.proposedActions.length === 0 && isPlanningIntent && env.AI) {
+            try {
+              const extractPrompt = `Extract concrete RouteMe app actions from this routine/plan request and assistant reply.
+Today is ${todayKey}. Tomorrow is ${tomorrowKey}.
+Input: ${effectiveMessage}${attachedText}${extractedRoutineFromVision}
+Assistant Plan Reply: ${result.reply.slice(0, 1800)}
+
+Return ONLY valid JSON:
+{"proposedActions":[ ... 1 to 10 objects ... ]}
+
+Allowed types:
+- {"type":"add_alarm","label":"...","time":"HH:MM","challengeType":"math","ringtone":"classic"}
+- {"type":"add_habit","title":"...","category":"routine|health|study|faith|personal"}
+- {"type":"add_milestone","subject":"...","chapter":"...","keywords":"...","scheduledTime":"HH:MM"}
+- {"type":"add_task","title":"...","timeBlock":"morning|afternoon|evening|night","category":"personal|work|shopping|health|outside","priority":"high|medium|low","dueDate":"${todayKey}","recurrence":"none|daily|weekly"}
+- {"type":"add_stop","title":"...","location":"..."}
+
+Rules:
+- Put wake-up/critical fixed times in add_alarm.
+- Put daily habits/exercise/walk/prayer/water in add_habit.
+- Put academic subjects/chapters/classes in add_milestone.
+- Put errands/chores/meetings/forms in add_task.
+- Output 1 to 10 real items.`;
+              const extRes = await env.AI.run('@cf/meta/llama-3.1-8b-instruct-fast', {
+                messages: [
+                  {
+                    role: 'system',
+                    content:
+                      'You are a strict JSON action extractor. Output ONLY {"proposedActions":[...]}. Never return an empty array when times, tasks, classes, habits, or alarms exist in the text.',
+                  },
+                  { role: 'user', content: extractPrompt },
+                ],
+                response_format: { type: 'json_object' },
+                temperature: 0.1,
+                max_tokens: 1000,
+              });
+              const extParsed = extractJsonValue(extRes?.response ?? extRes);
+              const extArr = Array.isArray(extParsed?.proposedActions)
+                ? extParsed.proposedActions
+                : Array.isArray(extParsed?.actions)
+                  ? extParsed.actions
+                  : Array.isArray(extParsed)
+                    ? extParsed
+                    : [];
+              if (extArr.length > 0) {
+                result.proposedActions = extArr.slice(0, 12);
+                provider = `${provider}+extract`;
+              }
+            } catch {
+              // Keep reply safely even if extractor fails
+            }
+          }
+
           // 3) Smart rule-based fallback
           if (!result) {
             const rule = ruleParseVoice(message);
