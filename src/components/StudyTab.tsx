@@ -12,7 +12,15 @@ import {
 import { useState, type ChangeEvent, type FormEvent } from 'react';
 import { generateStudyQuizApi, type GeneratedMcq } from '../api';
 import { pickText } from '../i18n';
-import type { ExamCountdown, Flashcard, Locale, StudyMilestone } from '../types';
+import type {
+  ClassConfirmation,
+  ClassRoutineItem,
+  ExamCountdown,
+  Flashcard,
+  Locale,
+  StudyMilestone,
+} from '../types';
+import { ClassRoutineCard } from './ClassRoutineCard';
 import { ExamCountdownCard } from './ExamCountdownCard';
 import { FlashcardsCard } from './FlashcardsCard';
 
@@ -20,6 +28,8 @@ interface StudyTabProps {
   milestones: StudyMilestone[];
   flashcards: Flashcard[];
   exams: ExamCountdown[];
+  classRoutine: ClassRoutineItem[];
+  classConfirmations: ClassConfirmation[];
   locale: Locale;
   onAddMilestone: (
     input: Omit<StudyMilestone, 'id' | 'proofSubmitted' | 'quizPassed' | 'completed' | 'createdAt'>,
@@ -40,12 +50,27 @@ interface StudyTabProps {
   }) => void;
   onStepExamChapter: (id: string, delta: number) => void;
   onDeleteExam: (id: string) => void;
+  onAddClassRoutineItems: (items: Omit<ClassRoutineItem, 'id'>[]) => void;
+  onDeleteClassRoutineItem: (id: string) => void;
+  onConfirmClassesForDate: (
+    date: string,
+    confirmed: {
+      routineItemId: string;
+      subject: string;
+      teacher: string;
+      room?: string;
+      startTime: string;
+      endTime: string;
+    }[],
+  ) => void;
 }
 
 export function StudyTab({
   milestones,
   flashcards,
   exams,
+  classRoutine,
+  classConfirmations,
   locale,
   onAddMilestone,
   onMarkProofSubmitted,
@@ -57,6 +82,9 @@ export function StudyTab({
   onAddExam,
   onStepExamChapter,
   onDeleteExam,
+  onAddClassRoutineItems,
+  onDeleteClassRoutineItem,
+  onConfirmClassesForDate,
 }: StudyTabProps) {
   const [subject, setSubject] = useState('');
   const [chapter, setChapter] = useState('');
@@ -168,6 +196,15 @@ export function StudyTab({
 
   return (
     <div className="space-y-4">
+      <ClassRoutineCard
+        locale={locale}
+        classRoutine={classRoutine}
+        classConfirmations={classConfirmations}
+        onAddRoutineItems={onAddClassRoutineItems}
+        onDeleteRoutineItem={onDeleteClassRoutineItem}
+        onConfirmClassesForDate={onConfirmClassesForDate}
+      />
+
       <ExamCountdownCard
         locale={locale}
         exams={exams}

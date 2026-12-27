@@ -146,6 +146,25 @@ export interface ExamCountdown {
   createdAt: string;
 }
 
+export interface ClassRoutineItem {
+  id: string;
+  dayOfWeek: number; // 0=Sun..6=Sat
+  subject: string;
+  teacher: string;
+  room?: string;
+  startTime: string; // HH:MM (24h)
+  endTime: string; // HH:MM (24h)
+}
+
+export interface ClassConfirmation {
+  id: string;
+  date: string; // YYYY-MM-DD
+  routineItemId: string;
+  startTime: string; // HH:MM (confirmed/edited)
+  endTime: string; // HH:MM (confirmed/edited)
+  linkedTaskId: string;
+}
+
 export interface MonthlyGoal {
   id: string;
   title: string;
@@ -182,6 +201,8 @@ export interface SyncData {
   monthlyGoals?: MonthlyGoal[];
   flashcards?: Flashcard[];
   exams?: ExamCountdown[];
+  classRoutine?: ClassRoutineItem[];
+  classConfirmations?: ClassConfirmation[];
   theme?: ThemeMode;
   locale?: Locale;
   clockFormat?: ClockFormat;

@@ -83,6 +83,8 @@ import {
   loadAppPinHash,
   loadAuthToken,
   loadAuthUser,
+  loadClassConfirmations,
+  loadClassRoutine,
   loadClockFormat,
   loadExams,
   loadFlashcards,
@@ -104,6 +106,8 @@ import {
   saveAppPinHash,
   saveAuthToken,
   saveAuthUser,
+  saveClassConfirmations,
+  saveClassRoutine,
   saveClockFormat,
   saveExams,
   saveFlashcards,
@@ -129,6 +133,8 @@ import type {
   AlarmVolumeMode,
   AuthUser,
   Category,
+  ClassConfirmation,
+  ClassRoutineItem,
   ClockFormat,
   DailyReflection,
   ExamCountdown,
@@ -203,6 +209,9 @@ export function App() {
   const [monthlyGoals, setMonthlyGoals] = useState<MonthlyGoal[]>(loadMonthlyGoals);
   const [flashcards, setFlashcards] = useState<Flashcard[]>(loadFlashcards);
   const [exams, setExams] = useState<ExamCountdown[]>(loadExams);
+  const [classRoutine, setClassRoutine] = useState<ClassRoutineItem[]>(loadClassRoutine);
+  const [classConfirmations, setClassConfirmations] =
+    useState<ClassConfirmation[]>(loadClassConfirmations);
   const nightlyRemindedDateRef = useRef<string>('');
   const [theme, setTheme] = useState<ThemeMode>(loadTheme);
   const [locale, setLocale] = useState<Locale>(loadLocale);
@@ -656,6 +665,8 @@ export function App() {
   useEffect(() => saveClockFormat(clockFormat), [clockFormat]);
   useEffect(() => saveFlashcards(flashcards), [flashcards]);
   useEffect(() => saveExams(exams), [exams]);
+  useEffect(() => saveClassRoutine(classRoutine), [classRoutine]);
+  useEffect(() => saveClassConfirmations(classConfirmations), [classConfirmations]);
 
   const applySyncData = useCallback((data: SyncData) => {
     skipNextPushRef.current = true;
@@ -671,6 +682,8 @@ export function App() {
     if (Array.isArray(data.monthlyGoals)) setMonthlyGoals(data.monthlyGoals);
     if (Array.isArray(data.flashcards)) setFlashcards(data.flashcards);
     if (Array.isArray(data.exams)) setExams(data.exams);
+    if (Array.isArray(data.classRoutine)) setClassRoutine(data.classRoutine);
+    if (Array.isArray(data.classConfirmations)) setClassConfirmations(data.classConfirmations);
     if (data.theme === 'dark' || data.theme === 'light') setTheme(data.theme);
     if (data.locale === 'bn' || data.locale === 'en') setLocale(data.locale);
     if (data.clockFormat === '12h' || data.clockFormat === '24h') setClockFormat(data.clockFormat);
@@ -690,6 +703,8 @@ export function App() {
       monthlyGoals,
       flashcards,
       exams,
+      classRoutine,
+      classConfirmations,
       theme,
       locale,
       clockFormat,
@@ -707,6 +722,8 @@ export function App() {
       monthlyGoals,
       flashcards,
       exams,
+      classRoutine,
+      classConfirmations,
       theme,
       locale,
       clockFormat,
@@ -781,6 +798,8 @@ export function App() {
     setMonthlyGoals([]);
     setFlashcards([]);
     setExams([]);
+    setClassRoutine([]);
+    setClassConfirmations([]);
     setWakeCheckPending(null);
     setWakeCheckDue(false);
     setAuthToken(res.token);
@@ -808,6 +827,8 @@ export function App() {
     setMonthlyGoals([]);
     setFlashcards([]);
     setExams([]);
+    setClassRoutine([]);
+    setClassConfirmations([]);
     setWakeCheckPending(null);
     setWakeCheckDue(false);
     setAuthToken(null);
@@ -1431,6 +1452,126 @@ export function App() {
 
   const handleDeleteExam = (id: string) => {
     setExams((prev) => prev.filter((ex) => ex.id !== id));
+  };
+
+  const handleAddClassRoutineItems = (items: Omit<ClassRoutineItem, 'id'>[]) => {
+    setClassRoutine((prev) => [...prev, ...items.map((it) => ({ ...it, id: makeId() }))]);
+    showToast(
+      pickText(
+        locale,
+        `${items.length}টি ক্লাস রুটিনে যোগ হয়েছে`,
+        `Added ${items.length} class(es) to routine`,
+      ),
+    );
+  };
+
+  const handleDeleteClassRoutineItem = (id: string) => {
+    setClassRoutine((prev) => prev.filter((it) => it.id !== id));
+  };
+
+  const handleConfirmClassesForDate = (
+    date: string,
+    confirmed: {
+      routineItemId: string;
+      subject: string;
+      teacher: string;
+      room?: string;
+      startTime: string;
+      endTime: string;
+    }[],
+  ) => {
+    const calcDuration = (s: string, e: string): number => {
+      const [sh, sm] = s.split(':').map(Number);
+      const [eh, em] = e.split(':').map(Number);
+      const diff = (eh || 0) * 60 + (em || 0) - ((sh || 0) * 60 + (sm || 0));
+      return diff > 0 && diff <= 480 ? diff : 60;
+    };
+    const calcBlock = (s: string): TimeBlock => {
+      const h = Number(s.split(':')[0] || 9);
+      if (h >= 4 && h < 12) return 'morning';
+      if (h >= 12 && h < 17) return 'afternoon';
+      if (h >= 17 && h < 21) return 'evening';
+      return 'night';
+    };
+
+    const existingForDate = classConfirmations.filter((cf) => cf.date === date);
+    const keepRoutineIds = new Set(confirmed.map((c) => c.routineItemId));
+    const removedTaskIds = new Set(
+      existingForDate
+        .filter((cf) => !keepRoutineIds.has(cf.routineItemId))
+        .map((cf) => cf.linkedTaskId),
+    );
+
+    const nextConfirmationsForDate: ClassConfirmation[] = [];
+    const tasksToUpsert: Task[] = [];
+    const updatedTaskMap = new Map<string, Partial<Task>>();
+
+    confirmed.forEach((cls) => {
+      const prevConf = existingForDate.find((cf) => cf.routineItemId === cls.routineItemId);
+      const title = `${cls.subject} — ${cls.teacher}`;
+      const duration = calcDuration(cls.startTime, cls.endTime);
+      const timeBlock = calcBlock(cls.startTime);
+
+      if (prevConf) {
+        nextConfirmationsForDate.push({
+          ...prevConf,
+          startTime: cls.startTime,
+          endTime: cls.endTime,
+        });
+        updatedTaskMap.set(prevConf.linkedTaskId, {
+          title,
+          dueDate: date,
+          scheduledTime: cls.startTime,
+          estimatedMinutes: duration,
+          timeBlock,
+          location: cls.room,
+        });
+      } else {
+        const linkedTaskId = makeId();
+        nextConfirmationsForDate.push({
+          id: makeId(),
+          date,
+          routineItemId: cls.routineItemId,
+          startTime: cls.startTime,
+          endTime: cls.endTime,
+          linkedTaskId,
+        });
+        tasksToUpsert.push({
+          id: linkedTaskId,
+          title,
+          completed: false,
+          priority: 'high',
+          timeBlock,
+          category: 'work',
+          isTopPriority: false,
+          dueDate: date,
+          scheduledTime: cls.startTime,
+          estimatedMinutes: duration,
+          location: cls.room,
+          notes: `${cls.startTime}–${cls.endTime}`,
+          createdAt: new Date().toISOString(),
+        });
+      }
+    });
+
+    setClassConfirmations((prev) => [
+      ...prev.filter((cf) => cf.date !== date),
+      ...nextConfirmationsForDate,
+    ]);
+    setTasks((prev) => [
+      ...tasksToUpsert,
+      ...prev
+        .filter((t) => !removedTaskIds.has(t.id))
+        .map((t) => (updatedTaskMap.has(t.id) ? { ...t, ...updatedTaskMap.get(t.id) } : t)),
+    ]);
+
+    showToast(
+      pickText(
+        locale,
+        `${confirmed.length}টি ক্লাস ${date}-এ টাস্ক ও টাইমলাইনে সেট হয়েছে!`,
+        `Synced ${confirmed.length} class(es) to ${date} Tasks & Timeline!`,
+      ),
+    );
   };
 
   const handleRescheduleTasksToTomorrow = (taskIds: string[]) => {
@@ -2130,6 +2271,8 @@ export function App() {
               milestones={milestones}
               flashcards={flashcards}
               exams={exams}
+              classRoutine={classRoutine}
+              classConfirmations={classConfirmations}
               locale={locale}
               onAddMilestone={handleAddMilestone}
               onMarkProofSubmitted={handleMarkProof}
@@ -2141,6 +2284,9 @@ export function App() {
               onAddExam={handleAddExam}
               onStepExamChapter={handleStepExamChapter}
               onDeleteExam={handleDeleteExam}
+              onAddClassRoutineItems={handleAddClassRoutineItems}
+              onDeleteClassRoutineItem={handleDeleteClassRoutineItem}
+              onConfirmClassesForDate={handleConfirmClassesForDate}
             />
           )}
 

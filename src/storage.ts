@@ -1,6 +1,8 @@
 import type {
   AlarmItem,
   AuthUser,
+  ClassConfirmation,
+  ClassRoutineItem,
   ClockFormat,
   DailyReflection,
   ExamCountdown,
@@ -37,6 +39,8 @@ const NIGHTLY_REMINDER_KEY = 'routeme_nightly_reminder_v1';
 const MONTHLY_GOALS_KEY = 'routeme_monthly_goals_v1';
 const FLASHCARDS_KEY = 'routeme_flashcards_v1';
 const EXAMS_KEY = 'routeme_exams_v1';
+const CLASS_ROUTINE_KEY = 'routeme_class_routine_v1';
+const CLASS_CONFIRMATIONS_KEY = 'routeme_class_confirmations_v1';
 
 export function getLocalDateKey(date: Date = new Date()): string {
   const year = date.getFullYear();
@@ -143,6 +147,8 @@ export function clearUserDataStorage(): void {
     localStorage.removeItem(MONTHLY_GOALS_KEY);
     localStorage.removeItem(FLASHCARDS_KEY);
     localStorage.removeItem(EXAMS_KEY);
+    localStorage.removeItem(CLASS_ROUTINE_KEY);
+    localStorage.removeItem(CLASS_CONFIRMATIONS_KEY);
   } catch {
     // Ignore storage errors
   }
@@ -374,4 +380,22 @@ export function loadExams(): ExamCountdown[] {
 
 export function saveExams(exams: ExamCountdown[]): void {
   safeSave(EXAMS_KEY, exams);
+}
+
+export function loadClassRoutine(): ClassRoutineItem[] {
+  const data = safeLoad<ClassRoutineItem[]>(CLASS_ROUTINE_KEY, []);
+  return Array.isArray(data) ? data : [];
+}
+
+export function saveClassRoutine(items: ClassRoutineItem[]): void {
+  safeSave(CLASS_ROUTINE_KEY, items);
+}
+
+export function loadClassConfirmations(): ClassConfirmation[] {
+  const data = safeLoad<ClassConfirmation[]>(CLASS_CONFIRMATIONS_KEY, []);
+  return Array.isArray(data) ? data : [];
+}
+
+export function saveClassConfirmations(items: ClassConfirmation[]): void {
+  safeSave(CLASS_CONFIRMATIONS_KEY, items);
 }
