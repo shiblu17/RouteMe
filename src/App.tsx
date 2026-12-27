@@ -37,6 +37,7 @@ import { TaskCard } from './components/TaskCard';
 import { UpdateBanner } from './components/UpdateBanner';
 import { DateNavBar } from './components/DateNavBar';
 import { DailyBriefingCard } from './components/DailyBriefingCard';
+import { DailyTimelineView } from './components/DailyTimelineView';
 import { PublicShareView } from './components/PublicShareView';
 import {
   loginApi,
@@ -197,6 +198,7 @@ export function App() {
   const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
   const [showAccountModal, setShowAccountModal] = useState(false);
   const [showAiModal, setShowAiModal] = useState(false);
+  const [taskViewMode, setTaskViewMode] = useState<'list' | 'timeline'>('list');
   const [showOnboarding, setShowOnboarding] = useState(
     () => isNativeAlarmSupported() && !loadOnboardingDone(),
   );
@@ -1499,6 +1501,49 @@ export function App() {
                 locale={locale}
                 onChangeDate={setSelectedDate}
               />
+
+              <div className="flex justify-end">
+                <div
+                  className="inline-flex rounded-xl border p-0.5 text-[11px] font-bold"
+                  style={{ backgroundColor: 'var(--rm-surface)', borderColor: 'var(--rm-line)' }}
+                >
+                  <button
+                    type="button"
+                    onClick={() => setTaskViewMode('list')}
+                    className="rounded-lg px-3 py-1 transition"
+                    style={
+                      taskViewMode === 'list'
+                        ? { backgroundColor: 'var(--rm-ink)', color: 'var(--rm-paper)' }
+                        : { color: 'var(--rm-muted)' }
+                    }
+                  >
+                    {pickText(locale, 'লিস্ট', 'List')}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setTaskViewMode('timeline')}
+                    className="rounded-lg px-3 py-1 transition"
+                    style={
+                      taskViewMode === 'timeline'
+                        ? { backgroundColor: 'var(--rm-ink)', color: 'var(--rm-paper)' }
+                        : { color: 'var(--rm-muted)' }
+                    }
+                  >
+                    {pickText(locale, 'টাইমলাইন', 'Timeline')}
+                  </button>
+                </div>
+              </div>
+
+              {taskViewMode === 'timeline' && (
+                <DailyTimelineView
+                  selectedDate={selectedDate}
+                  locale={locale}
+                  tasks={tasksForSelectedDate}
+                  alarms={alarms}
+                  milestones={milestones}
+                  onToggleTask={handleToggleComplete}
+                />
+              )}
 
               {carryOverTasks.length > 0 && (
                 <div

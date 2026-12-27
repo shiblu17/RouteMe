@@ -5,6 +5,9 @@ import { pickText } from '../i18n';
 import { getLocalDateKey } from '../storage';
 import type { Locale } from '../types';
 
+const CHAT_HISTORY_KEY = 'routeme.ai.history.v1';
+const MAX_SAVED_MESSAGES = 40;
+
 interface ChatMessage {
   id: string;
   role: 'user' | 'assistant';
@@ -25,16 +28,16 @@ interface AiAssistantModalProps {
 }
 
 const SUGGESTIONS_BN = [
-  'কাল সকাল থেকে পড়ার একটা রুটিন সাজিয়ে দাও',
+  'সকাল থেকে রাতের একটি পড়ার রুটিন সাজিয়ে দাও',
   'কাল সকাল ৬টায় ফজরের অ্যালার্ম দাও',
-  'ভালো ঘুমের জন্য ৩টা সহজ পরামর্শ দাও',
+  'পরীক্ষার ৭ দিনের একটি প্রস্তুতি প্ল্যান বানাও',
   'আজকে আমার কী কী কাজ বাকি আছে?',
 ];
 
 const SUGGESTIONS_EN = [
-  'Plan a productive morning study routine',
+  'Build a balanced morning-to-night study routine',
   'Set a 6 AM Fajr alarm tomorrow',
-  'Give me 3 tips for better sleep',
+  'Create a 7-day exam prep plan',
   'What tasks do I have left today?',
 ];
 
@@ -103,6 +106,20 @@ function describeAction(action: AiChatAction, locale: Locale): { sector: string;
   }
 }
 
+function loadSavedHistory(fallbackWelcome: ChatMessage): ChatMessage[] {
+  try {
+    const raw = localStorage.getItem(CHAT_HISTORY_KEY);
+    if (!raw) return [fallbackWelcome];
+    const parsed = JSON.parse(raw) as ChatMessage[];
+    if (Array.isArray(parsed) && parsed.length > 0) {
+      return parsed.slice(-MAX_SAVED_MESSAGES);
+    }
+  } catch {
+    // Ignore corrupted history
+  }
+  return [fallbackWelcome];
+}
+
 export function AiAssistantModal({
   locale,
   tasks,
@@ -117,15 +134,26 @@ export function AiAssistantModal({
     role: 'assistant',
     text: pickText(
       locale,
-      'হ্যালো! আমি RouteMe AI। আমার সাথে বাংলায় যেকোনো বিষয় নিয়ে কথা বলতে পারেন — পড়াশোনা, ক্যারিয়ার, স্বাস্থ্য, নতুন আইডিয়া বা দৈনন্দিন পরিকল্পনা। আপনি কোনো প্ল্যান করতে চাইলে আমি **আপনার অনুমতি নিয়ে** অ্যাপের সঠিক সেক্টরে সেগুলো সেট করে দেবো!',
-      'Hi! I am RouteMe AI. Chat with me freely about any topic — study, career, health, ideas, or daily planning. When we make a plan, I will ask your permission before setting it up inside your app!',
+      'হ্যালো! আমি RouteMe AI। বাংলায় যেকোনো বিষয় নিয়ে আলাপ করতে পারেন, বিশেষ করে **দৈনন্দিন রুটিন ও পড়ার প্ল্যান** সাজিয়ে দিতে আমি দারুণ দক্ষ! যেকোনো প্ল্যান আমি **আপনার অনুমতি নিয়ে** (চাইলে আইটেম বাদ দিয়েও) অ্যাপের সঠিক সেক্টরে সেট করে দেবো।',
+      'Hi! I am RouteMe AI. Chat with me about anything — especially **daily routines & study plans**. I will always ask your permission (and let you pick which items to keep) before setting up your app!',
     ),
   });
 
-  const [messages, setMessages] = useState<ChatMessage[]>(() => [buildWelcome()]);
+  const [messages, setMessages] = useState<ChatMessage[]>(() => loadSavedHistory(buildWelcome()));
+  const [excludedMap, setExcludedMap] = useState<Record<string, Record<number, boolean>>>({});
   const [input, setInput] = useState('');
   const [busy, setBusy] = useState(false);
   const bottomRef = useRef<HTMLDivElement | null>(null);
+
+  // Persist last 40 messages locally (0 server storage cost)
+  useEffect(() => {
+    try {
+      const trimmed = messages.slice(-MAX_SAVED_MESSAGES);
+      localStorage.setItem(CHAT_HISTORY_KEY, JSON.stringify(trimmed));
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [messages]);
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -140,7 +168,7 @@ export function AiAssistantModal({
       role: 'user',
       text: clean,
     };
-    setMessages((prev) => [...prev, userMsg]);
+    setMessages((prev) => [...prev, userMsg].slice(-MAX_SAVED_MESSAGES));
     setInput('');
     setBusy(true);
 
@@ -169,36 +197,54 @@ export function AiAssistantModal({
             ? res.actions
             : [];
 
-      setMessages((prev) => [
-        ...prev,
-        {
-          id: `a-${Date.now()}`,
-          role: 'assistant',
-          text: res.reply,
-          proposedActions: proposed.length > 0 ? proposed : undefined,
-          proposalState: proposed.length > 0 ? 'pending' : undefined,
-        },
-      ]);
+      setMessages((prev) =>
+        [
+          ...prev,
+          {
+            id: `a-${Date.now()}`,
+            role: 'assistant' as const,
+            text: res.reply,
+            proposedActions: proposed.length > 0 ? proposed : undefined,
+            proposalState: proposed.length > 0 ? ('pending' as const) : undefined,
+          },
+        ].slice(-MAX_SAVED_MESSAGES),
+      );
     } catch {
-      setMessages((prev) => [
-        ...prev,
-        {
-          id: `e-${Date.now()}`,
-          role: 'assistant',
-          text: pickText(
-            locale,
-            'দুঃখিত, এখন কানেক্ট করা যায়নি। ইন্টারনেট চেক করে আবার চেষ্টা করুন।',
-            'Sorry, could not reach RouteMe AI right now. Check your connection and try again.',
-          ),
-        },
-      ]);
+      setMessages((prev) =>
+        [
+          ...prev,
+          {
+            id: `e-${Date.now()}`,
+            role: 'assistant' as const,
+            text: pickText(
+              locale,
+              'দুঃখিত, এখন কানেক্ট করা যায়নি। ইন্টারনেট চেক করে আবার চেষ্টা করুন।',
+              'Sorry, could not reach RouteMe AI right now. Check your connection and try again.',
+            ),
+          },
+        ].slice(-MAX_SAVED_MESSAGES),
+      );
     } finally {
       setBusy(false);
     }
   };
 
+  const toggleProposalItem = (msgId: string, idx: number) => {
+    setExcludedMap((prev) => {
+      const msgExcluded = { ...(prev[msgId] || {}) };
+      msgExcluded[idx] = !msgExcluded[idx];
+      return { ...prev, [msgId]: msgExcluded };
+    });
+  };
+
   const handleApproveProposal = (msgId: string, actions: AiChatAction[]) => {
-    const appliedLabels = onExecuteActions(actions);
+    const msgExcluded = excludedMap[msgId] || {};
+    const selected = actions.filter((_, idx) => !msgExcluded[idx]);
+    if (selected.length === 0) {
+      handleRejectProposal(msgId);
+      return;
+    }
+    const appliedLabels = onExecuteActions(selected);
     setMessages((prev) =>
       prev.map((m) =>
         m.id === msgId ? { ...m, proposalState: 'approved', appliedLabels } : m,
@@ -210,6 +256,17 @@ export function AiAssistantModal({
     setMessages((prev) =>
       prev.map((m) => (m.id === msgId ? { ...m, proposalState: 'rejected' } : m)),
     );
+  };
+
+  const handleClearChat = () => {
+    const fresh = [buildWelcome()];
+    setMessages(fresh);
+    setExcludedMap({});
+    try {
+      localStorage.removeItem(CHAT_HISTORY_KEY);
+    } catch {
+      // Ignore
+    }
   };
 
   const handleSubmit = (e: FormEvent) => {
@@ -237,7 +294,7 @@ export function AiAssistantModal({
             <div>
               <h2 className="font-display text-sm font-bold leading-tight">RouteMe AI</h2>
               <p className="text-[11px]" style={{ color: 'var(--rm-muted)' }}>
-                {pickText(locale, 'বাংলা চ্যাট ও স্মার্ট প্ল্যানার', 'Chat & permission-first planner')}
+                {pickText(locale, 'রুটিন ও প্ল্যান কো-পাইলট (অটো সেভ)', 'Routine & plan co-pilot')}
               </p>
             </div>
           </div>
@@ -245,7 +302,7 @@ export function AiAssistantModal({
           <div className="flex items-center gap-1.5">
             <button
               type="button"
-              onClick={() => setMessages([buildWelcome()])}
+              onClick={handleClearChat}
               title={pickText(locale, 'নতুন চ্যাট শুরু করুন', 'New chat')}
               aria-label="New chat"
               className="rm-btn-secondary rm-press rounded-lg p-1.5"
@@ -267,6 +324,11 @@ export function AiAssistantModal({
         <div className="flex-1 space-y-3 overflow-y-auto px-4 py-4">
           {messages.map((msg) => {
             const isUser = msg.role === 'user';
+            const msgExcluded = excludedMap[msg.id] || {};
+            const selectedCount = msg.proposedActions
+              ? msg.proposedActions.filter((_, i) => !msgExcluded[i]).length
+              : 0;
+
             return (
               <div key={msg.id} className={`flex flex-col ${isUser ? 'items-end' : 'items-start'}`}>
                 <div
@@ -284,7 +346,7 @@ export function AiAssistantModal({
                   {msg.text}
                 </div>
 
-                {/* Permission-first Plan Confirmation Card */}
+                {/* Permission-first Plan Confirmation Card with Selectable Checkboxes */}
                 {msg.proposedActions && msg.proposedActions.length > 0 && msg.proposalState === 'pending' && (
                   <div
                     className="mt-2 w-full max-w-[92%] space-y-2.5 rounded-2xl border p-3"
@@ -296,19 +358,28 @@ export function AiAssistantModal({
                     <p className="text-[11px] font-bold" style={{ color: 'var(--rm-ochre)' }}>
                       {pickText(
                         locale,
-                        'এই কাজগুলো অ্যাপে সেট করার অনুমতি দেবেন?',
-                        'Approve setting up these items in RouteMe?',
+                        'যেগুলো সেট করতে চান টিক দিয়ে অনুমোদন করুন:',
+                        'Uncheck anything to skip, then approve:',
                       )}
                     </p>
                     <div className="space-y-1.5">
                       {msg.proposedActions.map((act, i) => {
                         const info = describeAction(act, locale);
+                        const checked = !msgExcluded[i];
                         return (
-                          <div
+                          <label
                             key={i}
-                            className="flex items-center gap-2 rounded-lg border px-2.5 py-1.5 text-[11px]"
+                            className={`flex cursor-pointer items-center gap-2 rounded-lg border px-2.5 py-1.5 text-[11px] transition-opacity ${
+                              checked ? '' : 'opacity-50'
+                            }`}
                             style={{ backgroundColor: 'var(--rm-card)', borderColor: 'var(--rm-line)' }}
                           >
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              onChange={() => toggleProposalItem(msg.id, i)}
+                              className="h-3.5 w-3.5 shrink-0 rounded accent-[#C84B31]"
+                            />
                             <span
                               className="shrink-0 rounded px-1.5 py-0.5 text-[10px] font-bold text-[#FFFDF9]"
                               style={{ backgroundColor: 'var(--rm-brand)' }}
@@ -316,7 +387,7 @@ export function AiAssistantModal({
                               {info.sector}
                             </span>
                             <span className="min-w-0 truncate font-medium">{info.detail}</span>
-                          </div>
+                          </label>
                         );
                       })}
                     </div>
@@ -327,7 +398,13 @@ export function AiAssistantModal({
                         className="rm-btn-primary rm-press inline-flex flex-1 items-center justify-center gap-1 rounded-xl py-2 text-xs font-bold"
                       >
                         <Check className="h-3.5 w-3.5" />
-                        {pickText(locale, 'হ্যাঁ, সেট করুন', 'Approve & Apply')}
+                        {selectedCount > 0
+                          ? pickText(
+                              locale,
+                              `হ্যাঁ, ${selectedCount}টি সেট করুন`,
+                              `Apply ${selectedCount} item(s)`,
+                            )
+                          : pickText(locale, 'বাতিল করুন', 'Skip All')}
                       </button>
                       <button
                         type="button"
@@ -371,7 +448,7 @@ export function AiAssistantModal({
           {busy && (
             <div className="flex items-center gap-2 text-xs" style={{ color: 'var(--rm-muted)' }}>
               <Loader2 className="h-3.5 w-3.5 animate-spin" style={{ color: 'var(--rm-brand)' }} />
-              <span>{pickText(locale, 'ভাবছি ও উত্তর তৈরি করছি...', 'Thinking...')}</span>
+              <span>{pickText(locale, 'প্ল্যান ও উত্তর তৈরি হচ্ছে...', 'Planning & thinking...')}</span>
             </div>
           )}
 
@@ -404,8 +481,8 @@ export function AiAssistantModal({
             onChange={(e) => setInput(e.target.value)}
             placeholder={pickText(
               locale,
-              'যেকোনো প্রশ্ন বা প্ল্যান লিখুন বাংলায়...',
-              'Ask anything or describe your plan...',
+              'রুটিন, প্ল্যান বা যেকোনো প্রশ্ন লিখুন...',
+              'Ask for a routine, plan, or anything...',
             )}
             className="rm-input flex-1 rounded-xl px-3.5 py-2.5 text-sm"
             autoFocus
