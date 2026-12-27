@@ -193,10 +193,10 @@ export type AiChatAction =
     };
 
 export interface AiAttachment {
-  kind: 'image' | 'text';
+  kind: 'image' | 'text' | 'pdf';
   name: string;
   mimeType?: string;
-  data: string; // raw text for 'text', base64 (without data: prefix) for 'image'
+  data: string; // raw text for 'text', base64 (without data: prefix) for 'image' or 'pdf'
 }
 
 export function sendAiChatApi(payload: {

@@ -675,6 +675,19 @@ Return ONLY valid JSON object:
               : null;
           const imageMime =
             typeof attachment?.mimeType === 'string' ? attachment.mimeType : 'image/jpeg';
+          const pdfBase64 =
+            attachment?.kind === 'pdf' && typeof attachment.data === 'string'
+              ? attachment.data
+              : null;
+
+          if (pdfBase64 && pdfBase64.length > 2_900_000) {
+            return json(
+              {
+                error: 'PDF file must be under 2 MB.',
+              },
+              400,
+            );
+          }
 
           const tomorrowDate = new Date(`${todayKey}T00:00:00Z`);
           tomorrowDate.setUTCDate(tomorrowDate.getUTCDate() + 1);
@@ -760,13 +773,17 @@ Allowed action types:
           let provider = 'rule-parser';
           let extractedRoutineFromVision = '';
 
-          // 1) Try Google Gemini 3.8 Flash first (supports multimodal image routine natively!)
+          // 1) Try Google Gemini 3.8 Flash first (supports multimodal image & PDF routine natively!)
           if (env.GEMINI_API_KEY) {
             try {
               const userParts = [{ text: `${effectiveMessage}${attachedText}` }];
               if (imageBase64) {
                 userParts.push({
                   inlineData: { mimeType: imageMime, data: imageBase64 },
+                });
+              } else if (pdfBase64) {
+                userParts.push({
+                  inlineData: { mimeType: 'application/pdf', data: pdfBase64 },
                 });
               }
               const gContents = [
@@ -781,7 +798,7 @@ Allowed action types:
                 {
                   method: 'POST',
                   headers: { 'Content-Type': 'application/json' },
-                  signal: AbortSignal.timeout(9000),
+                  signal: AbortSignal.timeout(pdfBase64 ? 15000 : 9000),
                   body: JSON.stringify({
                     systemInstruction: { parts: [{ text: sysPrompt }] },
                     contents: gContents,
@@ -813,6 +830,19 @@ Allowed action types:
             } catch {
               // Fall through to Cloudflare Workers AI
             }
+          }
+
+          // 1.4) If PDF attached and Gemini is unavailable/busy, give a clear helpful fallback message
+          if (!result && pdfBase64) {
+            return json({
+              reply:
+                locale === 'en'
+                  ? 'Gemini PDF reading is temporarily busy right now. Please upload a screenshot/photo of the PDF page (I can read images via Vision!) or paste the routine text, and I will set everything up for you.'
+                  : 'এই মুহূর্তে PDF পড়ার জন্য Gemini সাময়িকভাবে ব্যস্ত আছে। অনুগ্রহ করে PDF-এর পেজটির একটি **স্ক্রিনশট/ছবি** আপলোড করুন (আমি ছবি পড়েও রুটিন সাজিয়ে দিতে পারি!) অথবা লেখা কপি করে পেস্ট করুন।',
+              actions: [],
+              proposedActions: [],
+              provider: 'pdf-busy-fallback',
+            });
           }
 
           // 1.5) If image attached and Gemini unavailable, extract text via Workers AI Vision model

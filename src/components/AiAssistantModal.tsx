@@ -154,6 +154,7 @@ export function AiAssistantModal({
   const [excludedMap, setExcludedMap] = useState<Record<string, Record<number, boolean>>>({});
   const [input, setInput] = useState('');
   const [attachment, setAttachment] = useState<AiAttachment | null>(null);
+  const [fileError, setFileError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const bottomRef = useRef<HTMLDivElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -161,9 +162,47 @@ export function AiAssistantModal({
   const handleFileSelect = (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = '';
+    setFileError(null);
     if (!file) return;
 
-    if (file.type.startsWith('image/')) {
+    const isPdf =
+      file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf');
+
+    if (isPdf) {
+      if (file.size > 2 * 1024 * 1024) {
+        setFileError(
+          pickText(
+            locale,
+            'PDF ফাইল ২ MB-এর কম হতে হবে। বড় হলে পেজটির স্ক্রিনশট/ছবি দিন।',
+            'PDF must be under 2 MB. For larger files, upload a screenshot/photo instead.',
+          ),
+        );
+        return;
+      }
+      const reader = new FileReader();
+      reader.onload = () => {
+        const dataUrl = String(reader.result || '');
+        const base64 = dataUrl.includes(',') ? dataUrl.split(',')[1] || '' : '';
+        if (!base64) {
+          setFileError(
+            pickText(locale, 'PDF ফাইলটি পড়া যায়নি।', 'Could not read the PDF file.'),
+          );
+          return;
+        }
+        setAttachment({
+          kind: 'pdf',
+          name: file.name,
+          mimeType: 'application/pdf',
+          data: base64,
+        });
+      };
+      reader.onerror = () => {
+        setFileError(
+          pickText(locale, 'PDF ফাইলটি পড়া যায়নি।', 'Could not read the PDF file.'),
+        );
+      };
+      reader.readAsDataURL(file);
+    } else if (file.type.startsWith('image/')) {
       const reader = new FileReader();
       reader.onload = () => {
         const img = new window.Image();
@@ -528,6 +567,28 @@ export function AiAssistantModal({
           <div ref={bottomRef} />
         </div>
 
+        {/* File validation warning */}
+        {fileError && (
+          <div
+            className="flex items-center justify-between gap-2 border-t px-3 py-2 text-xs font-medium"
+            style={{
+              borderColor: 'var(--rm-line)',
+              backgroundColor: 'color-mix(in srgb, var(--rm-brand) 12%, var(--rm-paper))',
+              color: 'var(--rm-brand)',
+            }}
+          >
+            <span>{fileError}</span>
+            <button
+              type="button"
+              onClick={() => setFileError(null)}
+              aria-label="Dismiss file warning"
+              className="rounded p-0.5 opacity-75 hover:opacity-100"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        )}
+
         {/* Attachment preview chip */}
         {attachment && (
           <div
@@ -541,6 +602,14 @@ export function AiAssistantModal({
                 <FileText className="h-3.5 w-3.5 shrink-0" />
               )}
               <span className="truncate">{attachment.name}</span>
+              {attachment.kind === 'pdf' && (
+                <span
+                  className="shrink-0 rounded px-1 py-0.5 text-[9px] font-bold uppercase text-[#FFFDF9]"
+                  style={{ backgroundColor: 'var(--rm-brand)' }}
+                >
+                  PDF
+                </span>
+              )}
             </div>
             <button
               type="button"
@@ -563,7 +632,7 @@ export function AiAssistantModal({
           <input
             ref={fileInputRef}
             type="file"
-            accept="image/*,.txt,.csv,.md,.json"
+            accept="image/*,application/pdf,.pdf,.txt,.csv,.md,.json"
             onChange={handleFileSelect}
             className="hidden"
           />
@@ -571,7 +640,11 @@ export function AiAssistantModal({
             type="button"
             onClick={() => fileInputRef.current?.click()}
             disabled={busy}
-            title={pickText(locale, 'রুটিনের ছবি বা ফাইল যুক্ত করুন', 'Attach routine image or file')}
+            title={pickText(
+              locale,
+              'রুটিনের PDF (২ MB-এর নিচে), ছবি বা ফাইল যুক্ত করুন',
+              'Attach routine PDF (under 2 MB), image, or text file',
+            )}
             aria-label="Attach routine file"
             className="rm-btn-secondary rm-press inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl disabled:opacity-45"
           >
@@ -583,8 +656,8 @@ export function AiAssistantModal({
             onChange={(e) => setInput(e.target.value)}
             placeholder={pickText(
               locale,
-              'রুটিন ফাইল/ছবি দিন বা প্রশ্ন লিখুন...',
-              'Attach a routine or ask anything...',
+              'PDF/ছবি/রুটিন দিন বা প্রশ্ন লিখুন...',
+              'Attach a PDF, image, or ask anything...',
             )}
             className="rm-input flex-1 rounded-xl px-3.5 py-2.5 text-sm"
             autoFocus
