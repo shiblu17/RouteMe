@@ -143,6 +143,63 @@ export function fetchAiBriefingApi(payload: {
   });
 }
 
+export type AiChatAction =
+  | {
+      type: 'add_task';
+      title: string;
+      timeBlock?: 'morning' | 'afternoon' | 'evening' | 'night';
+      category?: 'personal' | 'work' | 'shopping' | 'health' | 'outside';
+      priority?: 'high' | 'medium' | 'low';
+      dueDate?: string;
+      recurrence?: 'none' | 'daily' | 'weekly';
+    }
+  | {
+      type: 'add_alarm';
+      label: string;
+      time: string;
+      challengeType?: 'math' | 'quiz' | 'riddle';
+      ringtone?: string;
+    }
+  | {
+      type: 'add_habit';
+      title: string;
+      category?: 'routine' | 'health' | 'study' | 'faith' | 'personal';
+    }
+  | {
+      type: 'add_stop';
+      title: string;
+      location: string;
+    }
+  | {
+      type: 'add_milestone';
+      subject: string;
+      chapter: string;
+      keywords?: string;
+      scheduledTime?: string;
+    }
+  | {
+      type: 'add_goal';
+      title: string;
+      target?: number;
+    };
+
+export function sendAiChatApi(payload: {
+  message: string;
+  locale: 'bn' | 'en';
+  todayKey: string;
+  context: {
+    pendingTasks: string[];
+    habitsCount: number;
+    alarmsCount: number;
+    focusMin: number;
+  };
+}): Promise<{ reply: string; actions: AiChatAction[]; provider: string }> {
+  return apiFetch('/api/ai/chat', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
 export interface ShareStats {
   weeklyScore: number;
   bestStreak: number;

@@ -631,6 +631,105 @@ Return ONLY valid JSON object:
           }
         }
 
+        // POST /api/ai/chat (Conversational RouteMe AI that creates tasks, alarms, habits, routes, milestones & goals)
+        if (url.pathname === '/api/ai/chat' && request.method === 'POST') {
+          const body = await request.json().catch(() => null);
+          const message = String(body?.message ?? '').trim();
+          const locale = body?.locale === 'en' ? 'en' : 'bn';
+          const todayKey = String(body?.todayKey ?? new Date().toISOString().slice(0, 10));
+          const ctx = body?.context && typeof body.context === 'object' ? body.context : {};
+
+          if (!message) {
+            return json({ error: 'Message is required.' }, 400);
+          }
+
+          const tomorrowDate = new Date(`${todayKey}T00:00:00Z`);
+          tomorrowDate.setUTCDate(tomorrowDate.getUTCDate() + 1);
+          const tomorrowKey = tomorrowDate.toISOString().slice(0, 10);
+
+          const langName = locale === 'en' ? 'English' : 'Bengali (Bangla)';
+          const sysPrompt = `You are RouteMe AI, an action-taking personal planner assistant.
+Today is ${todayKey}. Tomorrow is ${tomorrowKey}.
+User context: pendingTasks=${JSON.stringify(ctx.pendingTasks || [])}, habitsCount=${ctx.habitsCount || 0}, alarmsCount=${ctx.alarmsCount || 0}, focusMin=${ctx.focusMin || 0}.
+
+Return ONLY a valid JSON object with keys:
+- "reply": short friendly reply in ${langName} confirming what you set up or answering the user.
+- "actions": array of 0 or more action objects from:
+  1. {"type":"add_task","title":"...","timeBlock":"morning|afternoon|evening|night","category":"personal|work|shopping|health|outside","priority":"high|medium|low","dueDate":"YYYY-MM-DD","recurrence":"none|daily|weekly"}
+  2. {"type":"add_alarm","label":"...","time":"HH:MM","challengeType":"math|quiz|riddle","ringtone":"rooster|ambulance|police|train_horn|airhorn|emergency|tornado|klaxon|heavy_alarm|classic|siren|radar|chime|bell|system"}
+  3. {"type":"add_habit","title":"...","category":"routine|health|study|faith|personal"}
+  4. {"type":"add_stop","title":"...","location":"..."}
+  5. {"type":"add_milestone","subject":"...","chapter":"...","keywords":"comma separated","scheduledTime":"HH:MM"}
+  6. {"type":"add_goal","title":"...","target":3}
+
+If the user is just chatting/asking for status/advice, set "actions":[]. Do NOT invent unrequested actions.`;
+
+          let result = null;
+          let provider = 'rule-parser';
+
+          if (env.AI) {
+            try {
+              const aiRes = await env.AI.run('@cf/meta/llama-3.1-8b-instruct-fast', {
+                messages: [
+                  { role: 'system', content: sysPrompt },
+                  { role: 'user', content: message },
+                ],
+                response_format: { type: 'json_object' },
+                max_tokens: 700,
+              });
+              const parsed = extractJsonValue(aiRes?.response ?? aiRes);
+              if (parsed && typeof parsed.reply === 'string') {
+                result = {
+                  reply: parsed.reply,
+                  actions: Array.isArray(parsed.actions) ? parsed.actions.slice(0, 6) : [],
+                };
+                provider = 'workers-ai';
+              }
+            } catch {
+              result = null;
+            }
+          }
+
+          if (!result) {
+            const rule = ruleParseVoice(message);
+            const actions = [];
+            if (rule.wantAlarm && rule.time) {
+              actions.push({
+                type: 'add_alarm',
+                label: rule.title,
+                time: rule.time,
+                challengeType: 'math',
+                ringtone: 'classic',
+              });
+            } else if (/অভ্যাস|habit/i.test(message)) {
+              actions.push({
+                type: 'add_habit',
+                title: rule.title,
+                category: rule.category === 'health' ? 'health' : 'routine',
+              });
+            } else {
+              actions.push({
+                type: 'add_task',
+                title: rule.title,
+                timeBlock: rule.timeBlock,
+                category: rule.category,
+                priority: 'medium',
+                dueDate: rule.dayOffset === 1 ? tomorrowKey : todayKey,
+                recurrence: 'none',
+              });
+            }
+            result = {
+              reply:
+                locale === 'en'
+                  ? `Done! I've added "${rule.title}" for you.`
+                  : `হয়ে গেছে! "${rule.title}" অ্যাপে যোগ করে দিয়েছি।`,
+              actions,
+            };
+          }
+
+          return json({ reply: result.reply, actions: result.actions, provider });
+        }
+
         // POST /api/share (create or update read-only accountability share link)
         if (url.pathname === '/api/share' && request.method === 'POST') {
           const session = await getSessionUser(request, env);

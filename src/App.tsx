@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AccountModal, type SyncStatus } from './components/AccountModal';
+import { AiAssistantModal } from './components/AiAssistantModal';
 import { AppLockGate } from './components/AppLockGate';
 import {
   AlarmRingingModal,
@@ -43,6 +44,7 @@ import {
   pullSyncApi,
   pushSyncApi,
   signupApi,
+  type AiChatAction,
   type RemoteAppVersion,
 } from './api';
 import { CATEGORIES, TIME_BLOCKS } from './constants';
@@ -194,6 +196,7 @@ export function App() {
   const [syncStatus, setSyncStatus] = useState<SyncStatus>('idle');
   const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
   const [showAccountModal, setShowAccountModal] = useState(false);
+  const [showAiModal, setShowAiModal] = useState(false);
   const [showOnboarding, setShowOnboarding] = useState(
     () => isNativeAlarmSupported() && !loadOnboardingDone(),
   );
@@ -1238,6 +1241,53 @@ export function App() {
     setMonthlyGoals((prev) => prev.filter((g) => g.id !== id));
   };
 
+  const handleExecuteAiActions = (actions: AiChatAction[]): string[] => {
+    const applied: string[] = [];
+    for (const action of actions) {
+      if (action.type === 'add_task' && action.title) {
+        handleAddTask({
+          title: action.title,
+          timeBlock: action.timeBlock || 'morning',
+          category: action.category || 'personal',
+          priority: action.priority || 'medium',
+          isTopPriority: action.priority === 'high' && topPriorityTasks.length < 3,
+          dueDate: action.dueDate || selectedDate,
+          recurrence: action.recurrence && action.recurrence !== 'none' ? action.recurrence : undefined,
+        });
+        applied.push(pickText(locale, `টাস্ক: ${action.title}`, `Task: ${action.title}`));
+      } else if (action.type === 'add_alarm' && action.time && /^\d{2}:\d{2}$/.test(action.time)) {
+        handleAddAlarm({
+          label: action.label || pickText(locale, 'AI অ্যালার্ম', 'AI Alarm'),
+          time: action.time,
+          enabled: true,
+          challengeType: action.challengeType || 'math',
+          ringtone: (action.ringtone as AlarmRingtone) || 'classic',
+          volumeMode: 'max',
+          wakeCheckEnabled: true,
+        });
+        applied.push(pickText(locale, `অ্যালার্ম: ${action.time}`, `Alarm: ${action.time}`));
+      } else if (action.type === 'add_habit' && action.title) {
+        handleAddHabit(action.title, action.category || 'routine');
+        applied.push(pickText(locale, `অভ্যাস: ${action.title}`, `Habit: ${action.title}`));
+      } else if (action.type === 'add_stop' && action.title && action.location) {
+        handleAddStop({ title: action.title, location: action.location });
+        applied.push(pickText(locale, `রুট: ${action.title}`, `Stop: ${action.title}`));
+      } else if (action.type === 'add_milestone' && action.subject && action.chapter) {
+        handleAddMilestone({
+          subject: action.subject,
+          chapter: action.chapter,
+          keywords: action.keywords || action.chapter,
+          scheduledTime: action.scheduledTime || '19:00',
+        });
+        applied.push(pickText(locale, `স্টাডি: ${action.chapter}`, `Study: ${action.chapter}`));
+      } else if (action.type === 'add_goal' && action.title) {
+        handleAddMonthlyGoal(action.title, Math.max(1, Number(action.target) || 1));
+        applied.push(pickText(locale, `লক্ষ্য: ${action.title}`, `Goal: ${action.title}`));
+      }
+    }
+    return applied;
+  };
+
   const handleExportBackup = () => {
     try {
       const payload = {
@@ -1850,6 +1900,32 @@ export function App() {
           challenge={activeChallenge}
           locale={locale}
           onSolved={handleMarkAlarmSolved}
+        />
+      )}
+
+      {/* Floating RouteMe AI Assistant Button */}
+      <button
+        type="button"
+        onClick={() => setShowAiModal(true)}
+        aria-label="Open RouteMe AI Assistant"
+        title={pickText(locale, 'RouteMe AI চ্যাট', 'RouteMe AI Chat')}
+        className="rm-btn-primary rm-press fixed bottom-20 right-4 z-40 flex h-12 w-12 items-center justify-center rounded-full shadow-xl sm:bottom-6 sm:right-6"
+      >
+        <Sparkles className="h-5 w-5" />
+      </button>
+
+      {/* RouteMe AI Chat Modal */}
+      {showAiModal && (
+        <AiAssistantModal
+          locale={locale}
+          pendingTaskTitles={tasksForSelectedDate.filter((t) => !t.completed).map((t) => t.title)}
+          habitsCount={habits.length}
+          alarmsCount={alarms.filter((a) => a.enabled).length}
+          todayFocusMin={focusSessions
+            .filter((s) => s.date === selectedDate)
+            .reduce((sum, s) => sum + s.minutes, 0)}
+          onExecuteActions={handleExecuteAiActions}
+          onClose={() => setShowAiModal(false)}
         />
       )}
 
