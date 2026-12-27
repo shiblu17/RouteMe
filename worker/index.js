@@ -458,7 +458,7 @@ Return ONLY valid JSON object:
           try {
             if (env.GEMINI_API_KEY) {
               const gRes = await fetch(
-                `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${env.GEMINI_API_KEY}`,
+                `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent?key=${env.GEMINI_API_KEY}`,
                 {
                   method: 'POST',
                   headers: { 'Content-Type': 'application/json' },
@@ -701,7 +701,7 @@ If user just asks a question or wants a plan/advice, set "actions":[] unless the
                 { role: 'user', parts: [{ text: message }] },
               ];
               const gRes = await fetch(
-                `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${env.GEMINI_API_KEY}`,
+                `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent?key=${env.GEMINI_API_KEY}`,
                 {
                   method: 'POST',
                   headers: { 'Content-Type': 'application/json' },
@@ -744,6 +744,7 @@ If user just asks a question or wants a plan/advice, set "actions":[] unless the
                     { role: 'user', content: message },
                   ],
                   response_format: { type: 'json_object' },
+                  temperature: 0.1,
                   max_tokens: 900,
                 });
                 const parsed = extractJsonValue(aiRes?.response ?? aiRes);
