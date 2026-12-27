@@ -1,6 +1,7 @@
 package app.routeme.daily;
 
 import android.Manifest;
+import android.app.Activity;
 import android.app.AlarmManager;
 import android.app.NotificationManager;
 import android.content.Context;
@@ -10,16 +11,20 @@ import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.os.Build;
 import android.provider.Settings;
+import android.speech.RecognizerIntent;
 import android.view.View;
 import android.view.WindowManager;
+import androidx.activity.result.ActivityResult;
 import androidx.core.content.ContextCompat;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
+import com.getcapacitor.annotation.ActivityCallback;
 import com.getcapacitor.annotation.CapacitorPlugin;
 import com.getcapacitor.annotation.Permission;
 import com.getcapacitor.annotation.PermissionCallback;
+import java.util.ArrayList;
 
 @CapacitorPlugin(
     name = "RouteMeAlarm",
@@ -273,6 +278,72 @@ public class RouteMeAlarmPlugin extends Plugin {
             ctx.startActivity(intent);
         } catch (Exception ignored) {}
         call.resolve();
+    }
+
+    @PluginMethod
+    public void startVoiceInput(PluginCall call) {
+        Context ctx = getContext();
+        boolean granted = ContextCompat.checkSelfPermission(
+            ctx,
+            Manifest.permission.RECORD_AUDIO
+        ) == PackageManager.PERMISSION_GRANTED;
+
+        if (!granted) {
+            requestPermissionForAlias("microphone", call, "voicePermissionCallback");
+            return;
+        }
+
+        launchSpeechIntent(call);
+    }
+
+    private void launchSpeechIntent(PluginCall call) {
+        String lang = call.getString("lang", "bn-BD");
+        String prompt = call.getString("prompt", "Speak your task...");
+        try {
+            Intent intent = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
+            intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
+            intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, lang);
+            intent.putExtra(RecognizerIntent.EXTRA_PROMPT, prompt);
+            startActivityForResult(call, intent, "voiceResultCallback");
+        } catch (Exception e) {
+            call.reject("Voice input unavailable: " + e.getMessage());
+        }
+    }
+
+    @PermissionCallback
+    private void voicePermissionCallback(PluginCall call) {
+        Context ctx = getContext();
+        boolean granted = ContextCompat.checkSelfPermission(
+            ctx,
+            Manifest.permission.RECORD_AUDIO
+        ) == PackageManager.PERMISSION_GRANTED;
+        if (granted) {
+            launchSpeechIntent(call);
+        } else {
+            try {
+                Intent intent = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS);
+                intent.setData(Uri.parse("package:" + ctx.getPackageName()));
+                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                ctx.startActivity(intent);
+            } catch (Exception ignored) {}
+            call.reject("Microphone permission denied");
+        }
+    }
+
+    @ActivityCallback
+    private void voiceResultCallback(PluginCall call, ActivityResult result) {
+        if (call == null) return;
+        JSObject ret = new JSObject();
+        if (result.getResultCode() == Activity.RESULT_OK && result.getData() != null) {
+            ArrayList<String> matches = result.getData().getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS);
+            if (matches != null && !matches.isEmpty()) {
+                ret.put("transcript", matches.get(0));
+                call.resolve(ret);
+                return;
+            }
+        }
+        ret.put("transcript", "");
+        call.resolve(ret);
     }
 
     @PermissionCallback

@@ -74,6 +74,7 @@ interface RouteMeAlarmNative {
   setNightlyReminder(opts: { enabled: boolean; hour: number; minute: number }): Promise<void>;
   requestMicPermission(): Promise<{ granted: boolean }>;
   openAppSettings(): Promise<void>;
+  startVoiceInput(opts: { lang: string; prompt: string }): Promise<{ transcript: string }>;
   setFocusMode(opts: {
     active: boolean;
     enableDnd: boolean;
@@ -267,6 +268,15 @@ export async function openNativeAppSettings(): Promise<void> {
   } catch {
     // Ignore
   }
+}
+
+export async function startNativeVoiceInput(locale: 'bn' | 'en'): Promise<string> {
+  if (!isNativeAlarmSupported()) return '';
+  const res = await NativePlugin.startVoiceInput({
+    lang: locale === 'en' ? 'en-US' : 'bn-BD',
+    prompt: locale === 'en' ? 'Speak your task or alarm...' : 'কাজ বা অ্যালার্মের কথা বলুন...',
+  });
+  return String(res?.transcript || '').trim();
 }
 
 export async function setNativeFocusMode(

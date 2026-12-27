@@ -258,16 +258,16 @@ export default {
 
           const origin = url.origin;
           return json({
-            versionCode: 12,
-            versionName: '2.2',
+            versionCode: 13,
+            versionName: '2.3',
             downloadUrl:
               'https://github.com/shiblu17/RouteMe/releases/latest/download/RouteMe.apk',
             webHash: ota?.webHash || null,
             webBundleSize: ota?.size || null,
             webBundleUrl: ota?.webHash ? `${origin}/ota/bundle.zip?v=${ota.webHash}` : null,
             notes: {
-              bn: 'v2.2: AI কুইজ ও ভয়েস পার্সার ফিক্স + Android মাইক্রোফোন পারমিশন (অ্যালাউ না থাকলে সরাসরি ফোনের সেটিংসে নিয়ে যাবে)।',
-              en: 'v2.2: Fixed AI Quiz & Voice JSON parsing + Android Microphone permission with auto-redirect to App Settings.',
+              bn: 'v2.3: Android নেটিভ Google Voice Typing যুক্ত করা হয়েছে (এখন সব Android ফোনে বাংলা ও ইংরেজি ভয়েস কাজ করবে!)।',
+              en: 'v2.3: Added native Android Google Voice Typing intent so voice input works reliably inside the APK.',
             },
             updatedAt: ota?.builtAt || '2026-12-27',
           });

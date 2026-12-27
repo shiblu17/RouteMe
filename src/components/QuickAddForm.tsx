@@ -7,6 +7,7 @@ import {
   isNativeAlarmSupported,
   openNativeAppSettings,
   requestNativeMicPermission,
+  startNativeVoiceInput,
 } from '../nativeAlarm';
 import { getLocalDateKey } from '../storage';
 import type { Category, Locale, Priority, Task, TaskRecurrence, TimeBlock } from '../types';
@@ -42,12 +43,43 @@ export function QuickAddForm({ locale, onAddTask, onVoiceAlarm, topPriorityCount
   const [listening, setListening] = useState(false);
   const [parsingVoice, setParsingVoice] = useState(false);
 
+  const processVoiceTranscript = async (spoken: string) => {
+    const clean = spoken.trim();
+    if (!clean) return;
+    setTitle(clean);
+    setParsingVoice(true);
+    try {
+      const parsed = await parseVoiceTaskApi(clean, getLocalDateKey());
+      if (parsed.title) setTitle(parsed.title);
+      setTimeBlock(parsed.timeBlock);
+      setCategory(parsed.category);
+      if (parsed.time) {
+        setNotes(parsed.time);
+      }
+      if (parsed.wantAlarm && parsed.time && onVoiceAlarm) {
+        onVoiceAlarm(parsed.title || clean, parsed.time);
+      }
+      setShowOptions(true);
+    } catch {
+      // Keep raw transcript cleanly
+    } finally {
+      setParsingVoice(false);
+    }
+  };
+
   const handleVoiceInput = async () => {
     if (isNativeAlarmSupported()) {
-      const granted = await requestNativeMicPermission();
-      if (!granted) {
-        return; // Native plugin already opened App Permissions settings
+      setListening(true);
+      try {
+        const spoken = await startNativeVoiceInput(locale);
+        setListening(false);
+        await processVoiceTranscript(spoken);
+      } catch {
+        setListening(false);
+        const granted = await requestNativeMicPermission();
+        if (!granted) return;
       }
+      return;
     }
 
     const win = window as unknown as {
@@ -68,26 +100,7 @@ export function QuickAddForm({ locale, onAddTask, onVoiceAlarm, topPriorityCount
     rec.onresult = async (event) => {
       const spoken = event.results?.[0]?.[0]?.transcript?.trim() || '';
       setListening(false);
-      if (!spoken) return;
-      setTitle(spoken);
-      setParsingVoice(true);
-      try {
-        const parsed = await parseVoiceTaskApi(spoken, getLocalDateKey());
-        if (parsed.title) setTitle(parsed.title);
-        setTimeBlock(parsed.timeBlock);
-        setCategory(parsed.category);
-        if (parsed.time) {
-          setNotes(parsed.time);
-        }
-        if (parsed.wantAlarm && parsed.time && onVoiceAlarm) {
-          onVoiceAlarm(parsed.title || spoken, parsed.time);
-        }
-        setShowOptions(true);
-      } catch {
-        // Keep raw transcript cleanly
-      } finally {
-        setParsingVoice(false);
-      }
+      await processVoiceTranscript(spoken);
     };
     rec.onerror = (ev) => {
       setListening(false);
