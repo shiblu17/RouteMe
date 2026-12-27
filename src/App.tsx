@@ -41,6 +41,7 @@ import { DailyTimelineView } from './components/DailyTimelineView';
 import { RoutineTemplatesCard } from './components/RoutineTemplatesCard';
 import { PublicShareView } from './components/PublicShareView';
 import {
+  fetchHealthApi,
   loginApi,
   logoutApi,
   pullSyncApi,
@@ -49,6 +50,12 @@ import {
   type AiChatAction,
   type RemoteAppVersion,
 } from './api';
+import {
+  addDaysToDateKey,
+  loadClockDriftSeconds,
+  saveClockDriftSeconds,
+  toLocalDateKeyFromIso,
+} from './timeUtils';
 import { CATEGORIES, TIME_BLOCKS } from './constants';
 import { CATEGORY_LABELS, TAB_LABELS, TIME_BLOCK_LABELS, pickText } from './i18n';
 import {
@@ -225,6 +232,7 @@ export function App() {
   const [searchQuery, setSearchQuery] = useState('');
   const [hideCompleted, setHideCompleted] = useState(false);
   const [selectedDate, setSelectedDate] = useState<string>(() => getLocalDateKey());
+  const [clockDriftSec, setClockDriftSec] = useState<number>(loadClockDriftSeconds);
   const lastRealDateRef = useRef<string>(getLocalDateKey());
 
   const [toast, setToast] = useState<ToastState | null>(null);
@@ -371,6 +379,34 @@ export function App() {
 
   // Global web/foreground alarm ticker (runs every 1s across ALL tabs)
   useEffect(() => {
+    const syncClockAndDate = () => {
+      const todayKey = getLocalDateKey();
+      if (todayKey !== lastRealDateRef.current) {
+        const prevReal = lastRealDateRef.current;
+        lastRealDateRef.current = todayKey;
+        setSelectedDate((curr) => (curr === prevReal ? todayKey : curr));
+      }
+      fetchHealthApi()
+        .then((res) => {
+          if (typeof res.serverTime === 'number') {
+            const driftSec = Math.round((res.serverTime - Date.now()) / 1000);
+            setClockDriftSec(driftSec);
+            saveClockDriftSeconds(driftSec);
+          }
+        })
+        .catch(() => {
+          // Offline — keep last known drift
+        });
+    };
+
+    syncClockAndDate();
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') {
+        syncClockAndDate();
+      }
+    };
+    document.addEventListener('visibilitychange', onVisible);
+
     const checker = window.setInterval(() => {
       if (ringingAlarm) return;
       const now = new Date();
@@ -403,7 +439,10 @@ export function App() {
       }
     }, 1000);
 
-    return () => window.clearInterval(checker);
+    return () => {
+      document.removeEventListener('visibilitychange', onVisible);
+      window.clearInterval(checker);
+    };
   }, [alarms, ringingAlarm, triggerAlarm, wakeCheckPending, wakeCheckDue]);
 
   useEffect(() => {
@@ -540,7 +579,9 @@ export function App() {
     if (!isNativeAlarmSupported()) return;
     const today = getLocalDateKey();
     const todayTasks = tasks.filter(
-      (t) => (t.recurrence && t.recurrence !== 'none') || (t.dueDate || t.createdAt.slice(0, 10)) === today,
+      (t) =>
+        (t.recurrence && t.recurrence !== 'none') ||
+        (t.dueDate || toLocalDateKeyFromIso(t.createdAt, today)) === today,
     );
     const doneCount = todayTasks.filter((t) => t.completed).length;
     const focusMin = focusSessions
@@ -791,7 +832,7 @@ export function App() {
     }
   };
 
-  const getTaskDate = (t: Task) => t.dueDate || t.createdAt.slice(0, 10);
+  const getTaskDate = (t: Task) => t.dueDate || toLocalDateKeyFromIso(t.createdAt);
   const getStopDate = (s: RouteStop) => s.date || getLocalDateKey();
 
   const todayRealKey = getLocalDateKey();
@@ -1348,9 +1389,7 @@ export function App() {
 
   const handleRescheduleTasksToTomorrow = (taskIds: string[]) => {
     const idSet = new Set(taskIds);
-    const tomorrow = new Date();
-    tomorrow.setDate(tomorrow.getDate() + 1);
-    const tomorrowKey = getLocalDateKey(tomorrow);
+    const tomorrowKey = addDaysToDateKey(selectedDate, 1);
     setTasks((prev) =>
       prev.map((t) => (idSet.has(t.id) ? { ...t, dueDate: tomorrowKey } : t)),
     );
@@ -1591,6 +1630,23 @@ export function App() {
           onToggleLocale={() => setLocale((prev) => (prev === 'bn' ? 'en' : 'bn'))}
           onOpenAccount={() => setShowAccountModal(true)}
         />
+
+        {Math.abs(clockDriftSec) > 120 && (
+          <div
+            className="rounded-xl border px-3.5 py-2 text-xs font-medium"
+            style={{
+              backgroundColor: 'var(--rm-ochre-soft)',
+              borderColor: 'color-mix(in srgb, var(--rm-ochre) 42%, transparent)',
+              color: 'var(--rm-ochre)',
+            }}
+          >
+            {pickText(
+              locale,
+              `সতর্কতা: আপনার ডিভাইসের ঘড়ি সার্ভারের সময়ের চেয়ে প্রায় ${Math.round(Math.abs(clockDriftSec) / 60)} মিনিট আলাদা। সঠিক অ্যালার্মের জন্য ফোনের "Automatic Date & Time" চালু করুন।`,
+              `Warning: Your device clock is off by ~${Math.round(Math.abs(clockDriftSec) / 60)} min from server time. Enable Automatic Date & Time for accurate alarms.`,
+            )}
+          </div>
+        )}
 
         {availableUpdate && !updateBannerDismissed && isNativeAlarmSupported() && (
           <UpdateBanner
@@ -2189,6 +2245,7 @@ export function App() {
       {showAiModal && (
         <AiAssistantModal
           locale={locale}
+          selectedDate={selectedDate}
           tasks={tasksForSelectedDate.map((t) => ({
             id: t.id,
             title: t.title,

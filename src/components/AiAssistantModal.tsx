@@ -14,6 +14,7 @@ import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'r
 import { sendAiChatApi, type AiAttachment, type AiChatAction } from '../api';
 import { pickText } from '../i18n';
 import { getLocalDateKey } from '../storage';
+import { getLocalHourMinute, getTzOffsetMinutes } from '../timeUtils';
 import type { Locale } from '../types';
 
 const CHAT_HISTORY_KEY = 'routeme.ai.history.v1';
@@ -30,6 +31,7 @@ interface ChatMessage {
 
 interface AiAssistantModalProps {
   locale: Locale;
+  selectedDate: string;
   tasks: { id: string; title: string; completed: boolean }[];
   alarms: { id: string; label: string; time: string; enabled: boolean }[];
   habits: { id: string; title: string }[];
@@ -133,6 +135,7 @@ function loadSavedHistory(fallbackWelcome: ChatMessage): ChatMessage[] {
 
 export function AiAssistantModal({
   locale,
+  selectedDate,
   tasks,
   alarms,
   habits,
@@ -278,6 +281,9 @@ export function AiAssistantModal({
         message: clean,
         locale,
         todayKey: getLocalDateKey(),
+        selectedDate,
+        currentTime: getLocalHourMinute(),
+        tzOffsetMinutes: getTzOffsetMinutes(),
         history: historyPayload,
         attachment: currentAttachment || undefined,
         context: {

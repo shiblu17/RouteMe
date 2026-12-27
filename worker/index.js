@@ -188,6 +188,33 @@ async function callOpenRouter(env, messages, { jsonMode = true, maxTokens = 1400
   return null;
 }
 
+function getClientLocalNow(body) {
+  const tzOffsetMin = Number.isFinite(Number(body?.tzOffsetMinutes))
+    ? Number(body.tzOffsetMinutes)
+    : -360; // Default to Asia/Dhaka (UTC+6) instead of UTC
+  const localMs = Date.now() - tzOffsetMin * 60 * 1000;
+  const localDate = new Date(localMs);
+  const todayKey =
+    typeof body?.todayKey === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(body.todayKey)
+      ? body.todayKey
+      : localDate.toISOString().slice(0, 10);
+  const hour = Number.isFinite(Number(body?.currentHour))
+    ? Math.max(0, Math.min(23, Number(body.currentHour)))
+    : localDate.getUTCHours();
+  const minute = localDate.getUTCMinutes();
+  const currentTime =
+    typeof body?.currentTime === 'string' && /^\d{2}:\d{2}$/.test(body.currentTime)
+      ? body.currentTime
+      : `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`;
+  return { todayKey, hour, currentTime };
+}
+
+function addDaysUtcKey(dateKey, days) {
+  const dt = new Date(`${dateKey}T00:00:00Z`);
+  dt.setUTCDate(dt.getUTCDate() + days);
+  return dt.toISOString().slice(0, 10);
+}
+
 function generateToken() {
   const bytes = new Uint8Array(32);
   crypto.getRandomValues(bytes);
@@ -279,9 +306,15 @@ export default {
 
     if (url.pathname.startsWith('/api/')) {
       try {
-        // Health check
+        // Health check (includes authoritative serverTime for device clock drift detection)
         if (url.pathname === '/api/health' && request.method === 'GET') {
-          return json({ ok: true, service: 'routeme-api' });
+          const nowMs = Date.now();
+          return json({
+            ok: true,
+            service: 'routeme-api',
+            serverTime: nowMs,
+            serverIso: new Date(nowMs).toISOString(),
+          });
         }
 
         // App version metadata for daily in-app auto-update & silent OTA live sync
@@ -608,7 +641,7 @@ Return ONLY valid JSON object:
         if (url.pathname === '/api/voice/parse' && request.method === 'POST') {
           const body = await request.json().catch(() => null);
           const transcript = String(body?.transcript ?? '').trim();
-          const todayKey = String(body?.todayKey ?? new Date().toISOString().slice(0, 10));
+          const { todayKey } = getClientLocalNow(body);
           if (!transcript) {
             return json({ error: 'Transcript is required.' }, 400);
           }
@@ -708,7 +741,11 @@ Return ONLY valid JSON object:
           const attachment =
             body?.attachment && typeof body.attachment === 'object' ? body.attachment : null;
           const locale = body?.locale === 'en' ? 'en' : 'bn';
-          const todayKey = String(body?.todayKey ?? new Date().toISOString().slice(0, 10));
+          const { todayKey, currentTime } = getClientLocalNow(body);
+          const selectedDate =
+            typeof body?.selectedDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(body.selectedDate)
+              ? body.selectedDate
+              : todayKey;
           const ctx = body?.context && typeof body.context === 'object' ? body.context : {};
           const history = Array.isArray(body?.history)
             ? body.history
@@ -754,9 +791,7 @@ Return ONLY valid JSON object:
             );
           }
 
-          const tomorrowDate = new Date(`${todayKey}T00:00:00Z`);
-          tomorrowDate.setUTCDate(tomorrowDate.getUTCDate() + 1);
-          const tomorrowKey = tomorrowDate.toISOString().slice(0, 10);
+          const tomorrowKey = addDaysUtcKey(todayKey, 1);
 
           const hasBanglaChars = /[\u0980-\u09FF]/.test(message);
           const replyLang =
@@ -765,7 +800,7 @@ Return ONLY valid JSON object:
               : 'natural, warm, helpful English';
 
           const sysPrompt = `You are RouteMe AI — an expert Bengali daily routine designer, study planner, and friendly general-purpose assistant (like Gemini) inside the RouteMe app.
-Today is ${todayKey}. Tomorrow is ${tomorrowKey}.
+Today is ${todayKey}. Tomorrow is ${tomorrowKey}. Current local time is ${currentTime}. Active calendar date selected by user is ${selectedDate}.
 Current user items inside RouteMe:
 - tasks: ${JSON.stringify((ctx.tasks || []).slice(0, 15))}
 - alarms: ${JSON.stringify((ctx.alarms || []).slice(0, 12))}
@@ -1132,7 +1167,7 @@ Rules:
             weeklyFocusMin: Number(body?.weeklyFocusMin || 0),
             tasksDone: Number(body?.tasksDone || 0),
             tasksTotal: Number(body?.tasksTotal || 0),
-            updatedDate: String(body?.updatedDate || new Date().toISOString().slice(0, 10)),
+            updatedDate: String(body?.updatedDate || getClientLocalNow(body).todayKey),
           };
 
           const existing = await env.DB.prepare(
@@ -1512,7 +1547,7 @@ Return ONLY valid JSON:
         if (url.pathname === '/api/ai/recover-day' && request.method === 'POST') {
           const body = await request.json().catch(() => null);
           const locale = body?.locale === 'en' ? 'en' : 'bn';
-          const currentHour = Math.max(0, Math.min(23, Number(body?.currentHour ?? new Date().getHours())));
+          const { hour: currentHour } = getClientLocalNow(body);
           const pendingTasks = Array.isArray(body?.pendingTasks) ? body.pendingTasks.slice(0, 20) : [];
 
           if (pendingTasks.length === 0) {

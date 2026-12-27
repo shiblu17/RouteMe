@@ -18,6 +18,7 @@ import { useState } from 'react';
 import { fetchMoodInsightApi } from '../api';
 import { pickText } from '../i18n';
 import { getLocalDateKey, getYesterdayDateKey } from '../storage';
+import { toLocalDateKeyFromIso } from '../timeUtils';
 import { AccountabilityCard } from './AccountabilityCard';
 import type {
   AlarmItem,
@@ -90,7 +91,7 @@ export function ProgressTab({
 
   const dayTasks = tasks.filter((t) => {
     if (t.recurrence && t.recurrence !== 'none') return true;
-    return (t.dueDate || t.createdAt.slice(0, 10)) === todayKey;
+    return (t.dueDate || toLocalDateKeyFromIso(t.createdAt, todayKey)) === todayKey;
   });
 
   const dayStops = routeStops.filter((s) => (s.date || realTodayKey) === todayKey);
@@ -114,7 +115,7 @@ export function ProgressTab({
       .reduce((sum, s) => sum + s.minutes, 0);
     const dt = tasks.filter((t) => {
       if (t.recurrence && t.recurrence !== 'none') return true;
-      return (t.dueDate || t.createdAt.slice(0, 10)) === key;
+      return (t.dueDate || toLocalDateKeyFromIso(t.createdAt, key)) === key;
     });
     const dtDone = dt.filter((t) =>
       t.recurrence && t.recurrence !== 'none' ? t.lastCompletedDate === key : t.completed,
@@ -139,7 +140,7 @@ export function ProgressTab({
       .reduce((sum, s) => sum + s.minutes, 0);
     const dt = tasks.filter((t) => {
       if (t.recurrence && t.recurrence !== 'none') return true;
-      return (t.dueDate || t.createdAt.slice(0, 10)) === key;
+      return (t.dueDate || toLocalDateKeyFromIso(t.createdAt, key)) === key;
     });
     const dtDone = dt.filter((t) =>
       t.recurrence && t.recurrence !== 'none' ? t.lastCompletedDate === key : t.completed,
@@ -211,7 +212,7 @@ export function ProgressTab({
           date: d.key,
           mood: reflections[d.key]?.mood || '',
           focusMin: d.mins,
-          tasksDone: tasks.filter((t) => (t.dueDate || t.createdAt.slice(0, 10)) === d.key && t.completed).length,
+          tasksDone: tasks.filter((t) => (t.dueDate || toLocalDateKeyFromIso(t.createdAt, d.key)) === d.key && t.completed).length,
         }))
         .filter((e) => e.mood);
       const res = await fetchMoodInsightApi({ locale, entries });

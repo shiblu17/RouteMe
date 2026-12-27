@@ -121,13 +121,21 @@ export interface VoiceParsedTask {
   wantAlarm: boolean;
 }
 
+export function fetchHealthApi(): Promise<{ ok: boolean; serverTime?: number; serverIso?: string }> {
+  return apiFetch('/api/health', { method: 'GET' });
+}
+
 export function parseVoiceTaskApi(
   transcript: string,
   todayKey: string,
 ): Promise<VoiceParsedTask> {
   return apiFetch<VoiceParsedTask>('/api/voice/parse', {
     method: 'POST',
-    body: JSON.stringify({ transcript, todayKey }),
+    body: JSON.stringify({
+      transcript,
+      todayKey,
+      tzOffsetMinutes: new Date().getTimezoneOffset(),
+    }),
   });
 }
 
@@ -203,6 +211,9 @@ export function sendAiChatApi(payload: {
   message: string;
   locale: 'bn' | 'en';
   todayKey: string;
+  selectedDate?: string;
+  currentTime?: string;
+  tzOffsetMinutes?: number;
   history: { role: 'user' | 'assistant'; text: string }[];
   attachment?: AiAttachment;
   context: {
@@ -327,11 +338,15 @@ export function recoverDayApi(payload: {
   locale: 'bn' | 'en';
   currentHour: number;
   todayKey: string;
+  tzOffsetMinutes?: number;
   pendingTasks: { id: string; title: string; priority: string; timeBlock: string }[];
 }): Promise<RecoverDayResponse> {
   return apiFetch('/api/ai/recover-day', {
     method: 'POST',
-    body: JSON.stringify(payload),
+    body: JSON.stringify({
+      ...payload,
+      tzOffsetMinutes: payload.tzOffsetMinutes ?? new Date().getTimezoneOffset(),
+    }),
   });
 }
 
