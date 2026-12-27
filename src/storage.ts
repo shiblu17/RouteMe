@@ -140,6 +140,7 @@ export function clearUserDataStorage(): void {
     localStorage.removeItem(FOCUS_GOAL_KEY);
     localStorage.removeItem(REFLECTIONS_KEY);
     localStorage.removeItem(WAKE_CHECK_KEY);
+    localStorage.removeItem(MONTHLY_GOALS_KEY);
     localStorage.removeItem(FLASHCARDS_KEY);
     localStorage.removeItem(EXAMS_KEY);
   } catch {

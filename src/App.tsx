@@ -737,6 +737,9 @@ export function App() {
     setScratchpad('');
     setFocusSessions([]);
     setReflections({});
+    setMonthlyGoals([]);
+    setFlashcards([]);
+    setExams([]);
     setWakeCheckPending(null);
     setWakeCheckDue(false);
     setAuthToken(res.token);
@@ -761,6 +764,9 @@ export function App() {
     setScratchpad('');
     setFocusSessions([]);
     setReflections({});
+    setMonthlyGoals([]);
+    setFlashcards([]);
+    setExams([]);
     setWakeCheckPending(null);
     setWakeCheckDue(false);
     setAuthToken(null);
