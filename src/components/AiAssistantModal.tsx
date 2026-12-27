@@ -14,9 +14,9 @@ interface ChatMessage {
 
 interface AiAssistantModalProps {
   locale: Locale;
-  pendingTaskTitles: string[];
-  habitsCount: number;
-  alarmsCount: number;
+  tasks: { id: string; title: string; completed: boolean }[];
+  alarms: { id: string; label: string; time: string; enabled: boolean }[];
+  habits: { id: string; title: string }[];
   todayFocusMin: number;
   onExecuteActions: (actions: AiChatAction[]) => string[];
   onClose: () => void;
@@ -38,9 +38,9 @@ const SUGGESTIONS_EN = [
 
 export function AiAssistantModal({
   locale,
-  pendingTaskTitles,
-  habitsCount,
-  alarmsCount,
+  tasks,
+  alarms,
+  habits,
   todayFocusMin,
   onExecuteActions,
   onClose,
@@ -78,14 +78,19 @@ export function AiAssistantModal({
     setBusy(true);
 
     try {
+      const historyPayload = messages
+        .filter((m) => m.id !== 'welcome')
+        .slice(-6)
+        .map((m) => ({ role: m.role, text: m.text }));
       const res = await sendAiChatApi({
         message: clean,
         locale,
         todayKey: getLocalDateKey(),
+        history: historyPayload,
         context: {
-          pendingTasks: pendingTaskTitles.slice(0, 10),
-          habitsCount,
-          alarmsCount,
+          tasks: tasks.slice(0, 15),
+          alarms: alarms.slice(0, 12),
+          habits: habits.slice(0, 12),
           focusMin: todayFocusMin,
         },
       });

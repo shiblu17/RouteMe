@@ -1283,6 +1283,74 @@ export function App() {
       } else if (action.type === 'add_goal' && action.title) {
         handleAddMonthlyGoal(action.title, Math.max(1, Number(action.target) || 1));
         applied.push(pickText(locale, `লক্ষ্য: ${action.title}`, `Goal: ${action.title}`));
+      } else if (action.type === 'complete_task') {
+        const needle = (action.titleMatch || '').trim().toLowerCase();
+        const found = tasks.find(
+          (t) =>
+            (action.id && t.id === action.id) ||
+            (needle && t.title.toLowerCase().includes(needle)),
+        );
+        if (found && !found.completed) {
+          handleToggleComplete(found.id);
+          applied.push(pickText(locale, `সম্পন্ন: ${found.title}`, `Done: ${found.title}`));
+        }
+      } else if (action.type === 'delete_task') {
+        const needle = (action.titleMatch || '').trim().toLowerCase();
+        const found = tasks.find(
+          (t) =>
+            (action.id && t.id === action.id) ||
+            (needle && t.title.toLowerCase().includes(needle)),
+        );
+        if (found) {
+          handleDelete(found.id);
+          applied.push(pickText(locale, `মুছে ফেলা: ${found.title}`, `Deleted: ${found.title}`));
+        }
+      } else if (action.type === 'toggle_alarm') {
+        const needle = (action.labelMatch || '').trim().toLowerCase();
+        const found = alarms.find(
+          (a) =>
+            (action.id && a.id === action.id) ||
+            (needle && a.label.toLowerCase().includes(needle)),
+        );
+        if (found) {
+          const nextEnabled =
+            typeof action.enabled === 'boolean' ? action.enabled : !found.enabled;
+          setAlarms((prev) =>
+            prev.map((a) => (a.id === found.id ? { ...a, enabled: nextEnabled } : a)),
+          );
+          applied.push(
+            pickText(
+              locale,
+              `অ্যালার্ম ${nextEnabled ? 'চালু' : 'বন্ধ'}: ${found.label}`,
+              `Alarm ${nextEnabled ? 'ON' : 'OFF'}: ${found.label}`,
+            ),
+          );
+        }
+      } else if (action.type === 'delete_alarm') {
+        const needle = (action.labelMatch || '').trim().toLowerCase();
+        const found = alarms.find(
+          (a) =>
+            (action.id && a.id === action.id) ||
+            (needle && a.label.toLowerCase().includes(needle)),
+        );
+        if (found) {
+          handleDeleteAlarm(found.id);
+          applied.push(pickText(locale, `অ্যালার্ম মুছে ফেলা: ${found.label}`, `Deleted alarm: ${found.label}`));
+        }
+      } else if (action.type === 'complete_habit') {
+        const needle = (action.titleMatch || '').trim().toLowerCase();
+        const found = habits.find(
+          (h) =>
+            (action.id && h.id === action.id) ||
+            (needle && h.title.toLowerCase().includes(needle)),
+        );
+        if (found) {
+          handleToggleHabitDate(found.id, selectedDate);
+          applied.push(pickText(locale, `অভ্যাস টিক: ${found.title}`, `Habit checked: ${found.title}`));
+        }
+      } else if (action.type === 'switch_tab' && action.tab) {
+        setActiveTab(action.tab);
+        applied.push(pickText(locale, `ট্যাব: ${action.tab}`, `Opened: ${action.tab}`));
       }
     }
     return applied;
@@ -1918,9 +1986,18 @@ export function App() {
       {showAiModal && (
         <AiAssistantModal
           locale={locale}
-          pendingTaskTitles={tasksForSelectedDate.filter((t) => !t.completed).map((t) => t.title)}
-          habitsCount={habits.length}
-          alarmsCount={alarms.filter((a) => a.enabled).length}
+          tasks={tasksForSelectedDate.map((t) => ({
+            id: t.id,
+            title: t.title,
+            completed: t.completed,
+          }))}
+          alarms={alarms.map((a) => ({
+            id: a.id,
+            label: a.label,
+            time: a.time,
+            enabled: a.enabled,
+          }))}
+          habits={habits.map((h) => ({ id: h.id, title: h.title }))}
           todayFocusMin={focusSessions
             .filter((s) => s.date === selectedDate)
             .reduce((sum, s) => sum + s.minutes, 0)}

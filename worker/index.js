@@ -631,13 +631,22 @@ Return ONLY valid JSON object:
           }
         }
 
-        // POST /api/ai/chat (Conversational RouteMe AI that creates tasks, alarms, habits, routes, milestones & goals)
+        // POST /api/ai/chat (RouteMe AI v2: Gemini-first -> Llama 70B -> 8B -> Rule parser, multi-turn memory & full app control)
         if (url.pathname === '/api/ai/chat' && request.method === 'POST') {
           const body = await request.json().catch(() => null);
           const message = String(body?.message ?? '').trim();
           const locale = body?.locale === 'en' ? 'en' : 'bn';
           const todayKey = String(body?.todayKey ?? new Date().toISOString().slice(0, 10));
           const ctx = body?.context && typeof body.context === 'object' ? body.context : {};
+          const history = Array.isArray(body?.history)
+            ? body.history
+                .slice(-6)
+                .map((m) => ({
+                  role: m?.role === 'assistant' ? 'assistant' : 'user',
+                  content: String(m?.text ?? '').slice(0, 400),
+                }))
+                .filter((m) => m.content)
+            : [];
 
           if (!message) {
             return json({ error: 'Message is required.' }, 400);
@@ -648,48 +657,111 @@ Return ONLY valid JSON object:
           const tomorrowKey = tomorrowDate.toISOString().slice(0, 10);
 
           const langName = locale === 'en' ? 'English' : 'Bengali (Bangla)';
-          const sysPrompt = `You are RouteMe AI, an action-taking personal planner assistant.
+          const sysPrompt = `You are RouteMe AI, a smart, concise action-taking personal planner assistant.
 Today is ${todayKey}. Tomorrow is ${tomorrowKey}.
-User context: pendingTasks=${JSON.stringify(ctx.pendingTasks || [])}, habitsCount=${ctx.habitsCount || 0}, alarmsCount=${ctx.alarmsCount || 0}, focusMin=${ctx.focusMin || 0}.
+Current user items (use their exact id or title/label when completing, toggling, or deleting):
+- tasks: ${JSON.stringify((ctx.tasks || []).slice(0, 15))}
+- alarms: ${JSON.stringify((ctx.alarms || []).slice(0, 12))}
+- habits: ${JSON.stringify((ctx.habits || []).slice(0, 12))}
+- focusMinToday: ${ctx.focusMin || 0}
 
-Return ONLY a valid JSON object with keys:
-- "reply": short friendly reply in ${langName} confirming what you set up or answering the user.
-- "actions": array of 0 or more action objects from:
-  1. {"type":"add_task","title":"...","timeBlock":"morning|afternoon|evening|night","category":"personal|work|shopping|health|outside","priority":"high|medium|low","dueDate":"YYYY-MM-DD","recurrence":"none|daily|weekly"}
-  2. {"type":"add_alarm","label":"...","time":"HH:MM","challengeType":"math|quiz|riddle","ringtone":"rooster|ambulance|police|train_horn|airhorn|emergency|tornado|klaxon|heavy_alarm|classic|siren|radar|chime|bell|system"}
-  3. {"type":"add_habit","title":"...","category":"routine|health|study|faith|personal"}
-  4. {"type":"add_stop","title":"...","location":"..."}
-  5. {"type":"add_milestone","subject":"...","chapter":"...","keywords":"comma separated","scheduledTime":"HH:MM"}
-  6. {"type":"add_goal","title":"...","target":3}
+Return ONLY a valid JSON object:
+{
+  "reply": "Short, natural, friendly reply in ${langName} confirming actions or answering.",
+  "actions": [ ... 0 to 8 actions from below ... ]
+}
 
-If the user is just chatting/asking for status/advice, set "actions":[]. Do NOT invent unrequested actions.`;
+Allowed action types:
+1. {"type":"add_task","title":"...","timeBlock":"morning|afternoon|evening|night","category":"personal|work|shopping|health|outside","priority":"high|medium|low","dueDate":"YYYY-MM-DD","recurrence":"none|daily|weekly"}
+2. {"type":"complete_task","id":"exact_id_if_known","titleMatch":"keyword"}
+3. {"type":"delete_task","id":"exact_id_if_known","titleMatch":"keyword"}
+4. {"type":"add_alarm","label":"...","time":"HH:MM","challengeType":"math|quiz|riddle","ringtone":"rooster|ambulance|police|train_horn|airhorn|emergency|tornado|klaxon|heavy_alarm|classic|siren|radar|chime|bell|system"}
+5. {"type":"toggle_alarm","id":"exact_id_if_known","labelMatch":"keyword","enabled":false}
+6. {"type":"delete_alarm","id":"exact_id_if_known","labelMatch":"keyword"}
+7. {"type":"add_habit","title":"...","category":"routine|health|study|faith|personal"}
+8. {"type":"complete_habit","id":"exact_id_if_known","titleMatch":"keyword"}
+9. {"type":"add_stop","title":"...","location":"..."}
+10. {"type":"add_milestone","subject":"...","chapter":"...","keywords":"comma separated","scheduledTime":"HH:MM"}
+11. {"type":"add_goal","title":"...","target":3}
+12. {"type":"switch_tab","tab":"tasks|alarm|study|habits|route|focus|progress"}
+
+If user just asks a question or wants a plan/advice, set "actions":[] unless they explicitly ask you to add/change/complete/delete items.`;
 
           let result = null;
           let provider = 'rule-parser';
 
-          if (env.AI) {
+          // 1) Try Google Gemini if GEMINI_API_KEY secret is configured
+          if (env.GEMINI_API_KEY) {
             try {
-              const aiRes = await env.AI.run('@cf/meta/llama-3.1-8b-instruct-fast', {
-                messages: [
-                  { role: 'system', content: sysPrompt },
-                  { role: 'user', content: message },
-                ],
-                response_format: { type: 'json_object' },
-                max_tokens: 700,
-              });
-              const parsed = extractJsonValue(aiRes?.response ?? aiRes);
-              if (parsed && typeof parsed.reply === 'string') {
-                result = {
-                  reply: parsed.reply,
-                  actions: Array.isArray(parsed.actions) ? parsed.actions.slice(0, 6) : [],
-                };
-                provider = 'workers-ai';
+              const gContents = [
+                ...history.map((m) => ({
+                  role: m.role === 'assistant' ? 'model' : 'user',
+                  parts: [{ text: m.content }],
+                })),
+                { role: 'user', parts: [{ text: message }] },
+              ];
+              const gRes = await fetch(
+                `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${env.GEMINI_API_KEY}`,
+                {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({
+                    systemInstruction: { parts: [{ text: sysPrompt }] },
+                    contents: gContents,
+                    generationConfig: { responseMimeType: 'application/json', temperature: 0.35 },
+                  }),
+                },
+              );
+              if (gRes.ok) {
+                const gData = await gRes.json();
+                const rawText = gData?.candidates?.[0]?.content?.parts?.[0]?.text || '';
+                const parsed = extractJsonValue(rawText);
+                if (parsed && typeof parsed.reply === 'string') {
+                  result = {
+                    reply: parsed.reply,
+                    actions: Array.isArray(parsed.actions) ? parsed.actions.slice(0, 8) : [],
+                  };
+                  provider = 'gemini';
+                }
               }
             } catch {
-              result = null;
+              // Fall through to Cloudflare Workers AI
             }
           }
 
+          // 2) Try stronger Cloudflare Workers AI Llama 3.3 70B, then 8B fallback
+          if (!result && env.AI) {
+            const models = [
+              '@cf/meta/llama-3.3-70b-instruct-fp8-fast',
+              '@cf/meta/llama-3.1-8b-instruct-fast',
+            ];
+            for (const model of models) {
+              try {
+                const aiRes = await env.AI.run(model, {
+                  messages: [
+                    { role: 'system', content: sysPrompt },
+                    ...history,
+                    { role: 'user', content: message },
+                  ],
+                  response_format: { type: 'json_object' },
+                  max_tokens: 900,
+                });
+                const parsed = extractJsonValue(aiRes?.response ?? aiRes);
+                if (parsed && typeof parsed.reply === 'string') {
+                  result = {
+                    reply: parsed.reply,
+                    actions: Array.isArray(parsed.actions) ? parsed.actions.slice(0, 8) : [],
+                  };
+                  provider = model.includes('70b') ? 'workers-ai-70b' : 'workers-ai-8b';
+                  break;
+                }
+              } catch {
+                // Try next model
+              }
+            }
+          }
+
+          // 3) Smart rule-based fallback
           if (!result) {
             const rule = ruleParseVoice(message);
             const actions = [];

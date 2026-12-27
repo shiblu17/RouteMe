@@ -153,6 +153,8 @@ export type AiChatAction =
       dueDate?: string;
       recurrence?: 'none' | 'daily' | 'weekly';
     }
+  | { type: 'complete_task'; id?: string; titleMatch?: string }
+  | { type: 'delete_task'; id?: string; titleMatch?: string }
   | {
       type: 'add_alarm';
       label: string;
@@ -160,11 +162,14 @@ export type AiChatAction =
       challengeType?: 'math' | 'quiz' | 'riddle';
       ringtone?: string;
     }
+  | { type: 'toggle_alarm'; id?: string; labelMatch?: string; enabled?: boolean }
+  | { type: 'delete_alarm'; id?: string; labelMatch?: string }
   | {
       type: 'add_habit';
       title: string;
       category?: 'routine' | 'health' | 'study' | 'faith' | 'personal';
     }
+  | { type: 'complete_habit'; id?: string; titleMatch?: string }
   | {
       type: 'add_stop';
       title: string;
@@ -181,16 +186,21 @@ export type AiChatAction =
       type: 'add_goal';
       title: string;
       target?: number;
+    }
+  | {
+      type: 'switch_tab';
+      tab: 'tasks' | 'alarm' | 'study' | 'habits' | 'route' | 'focus' | 'progress';
     };
 
 export function sendAiChatApi(payload: {
   message: string;
   locale: 'bn' | 'en';
   todayKey: string;
+  history: { role: 'user' | 'assistant'; text: string }[];
   context: {
-    pendingTasks: string[];
-    habitsCount: number;
-    alarmsCount: number;
+    tasks: { id: string; title: string; completed: boolean }[];
+    alarms: { id: string; label: string; time: string; enabled: boolean }[];
+    habits: { id: string; title: string }[];
     focusMin: number;
   };
 }): Promise<{ reply: string; actions: AiChatAction[]; provider: string }> {
