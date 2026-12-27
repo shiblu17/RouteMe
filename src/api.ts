@@ -192,11 +192,19 @@ export type AiChatAction =
       tab: 'tasks' | 'alarm' | 'study' | 'habits' | 'route' | 'focus' | 'progress';
     };
 
+export interface AiAttachment {
+  kind: 'image' | 'text';
+  name: string;
+  mimeType?: string;
+  data: string; // raw text for 'text', base64 (without data: prefix) for 'image'
+}
+
 export function sendAiChatApi(payload: {
   message: string;
   locale: 'bn' | 'en';
   todayKey: string;
   history: { role: 'user' | 'assistant'; text: string }[];
+  attachment?: AiAttachment;
   context: {
     tasks: { id: string; title: string; completed: boolean }[];
     alarms: { id: string; label: string; time: string; enabled: boolean }[];

@@ -1,6 +1,17 @@
-import { Check, CheckCircle2, Loader2, RotateCcw, Send, Sparkles, X } from 'lucide-react';
-import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { sendAiChatApi, type AiChatAction } from '../api';
+import {
+  Check,
+  CheckCircle2,
+  FileText,
+  Image as ImageIcon,
+  Loader2,
+  Paperclip,
+  RotateCcw,
+  Send,
+  Sparkles,
+  X,
+} from 'lucide-react';
+import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
+import { sendAiChatApi, type AiAttachment, type AiChatAction } from '../api';
 import { pickText } from '../i18n';
 import { getLocalDateKey } from '../storage';
 import type { Locale } from '../types';
@@ -142,8 +153,47 @@ export function AiAssistantModal({
   const [messages, setMessages] = useState<ChatMessage[]>(() => loadSavedHistory(buildWelcome()));
   const [excludedMap, setExcludedMap] = useState<Record<string, Record<number, boolean>>>({});
   const [input, setInput] = useState('');
+  const [attachment, setAttachment] = useState<AiAttachment | null>(null);
   const [busy, setBusy] = useState(false);
   const bottomRef = useRef<HTMLDivElement | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  const handleFileSelect = (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+
+    if (file.type.startsWith('image/')) {
+      const reader = new FileReader();
+      reader.onload = () => {
+        const img = new window.Image();
+        img.onload = () => {
+          const maxDim = 1024;
+          const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
+          const canvas = document.createElement('canvas');
+          canvas.width = Math.max(1, Math.round(img.width * scale));
+          canvas.height = Math.max(1, Math.round(img.height * scale));
+          const ctx = canvas.getContext('2d');
+          if (!ctx) return;
+          ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+          const dataUrl = canvas.toDataURL('image/jpeg', 0.82);
+          const base64 = dataUrl.split(',')[1] || '';
+          setAttachment({ kind: 'image', name: file.name, mimeType: 'image/jpeg', data: base64 });
+        };
+        img.src = String(reader.result || '');
+      };
+      reader.readAsDataURL(file);
+    } else {
+      const reader = new FileReader();
+      reader.onload = () => {
+        const txt = String(reader.result || '').slice(0, 4000);
+        if (txt.trim()) {
+          setAttachment({ kind: 'text', name: file.name, data: txt });
+        }
+      };
+      reader.readAsText(file);
+    }
+  };
 
   // Persist last 40 messages locally (0 server storage cost)
   useEffect(() => {
@@ -161,15 +211,23 @@ export function AiAssistantModal({
 
   const sendMessage = async (text: string) => {
     const clean = text.trim();
-    if (!clean || busy) return;
+    if ((!clean && !attachment) || busy) return;
+
+    const currentAttachment = attachment;
+    const displayText =
+      clean ||
+      (currentAttachment
+        ? pickText(locale, `রুটিন ফাইল: ${currentAttachment.name}`, `Routine file: ${currentAttachment.name}`)
+        : '');
 
     const userMsg: ChatMessage = {
       id: `u-${Date.now()}`,
       role: 'user',
-      text: clean,
+      text: currentAttachment ? `${displayText}${clean ? ` [${currentAttachment.name}]` : ''}` : displayText,
     };
     setMessages((prev) => [...prev, userMsg].slice(-MAX_SAVED_MESSAGES));
     setInput('');
+    setAttachment(null);
     setBusy(true);
 
     try {
@@ -182,6 +240,7 @@ export function AiAssistantModal({
         locale,
         todayKey: getLocalDateKey(),
         history: historyPayload,
+        attachment: currentAttachment || undefined,
         context: {
           tasks: tasks.slice(0, 15),
           alarms: alarms.slice(0, 12),
@@ -469,6 +528,32 @@ export function AiAssistantModal({
           <div ref={bottomRef} />
         </div>
 
+        {/* Attachment preview chip */}
+        {attachment && (
+          <div
+            className="flex items-center justify-between gap-2 border-t px-3 py-2 text-xs"
+            style={{ borderColor: 'var(--rm-line)', backgroundColor: 'var(--rm-ochre-soft)' }}
+          >
+            <div className="flex min-w-0 items-center gap-1.5 font-semibold" style={{ color: 'var(--rm-ochre)' }}>
+              {attachment.kind === 'image' ? (
+                <ImageIcon className="h-3.5 w-3.5 shrink-0" />
+              ) : (
+                <FileText className="h-3.5 w-3.5 shrink-0" />
+              )}
+              <span className="truncate">{attachment.name}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setAttachment(null)}
+              aria-label="Remove attachment"
+              className="rounded p-0.5 opacity-75 hover:opacity-100"
+              style={{ color: 'var(--rm-brand)' }}
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        )}
+
         {/* Input */}
         <form
           onSubmit={handleSubmit}
@@ -476,20 +561,37 @@ export function AiAssistantModal({
           style={{ borderColor: 'var(--rm-line)', backgroundColor: 'var(--rm-paper)' }}
         >
           <input
+            ref={fileInputRef}
+            type="file"
+            accept="image/*,.txt,.csv,.md,.json"
+            onChange={handleFileSelect}
+            className="hidden"
+          />
+          <button
+            type="button"
+            onClick={() => fileInputRef.current?.click()}
+            disabled={busy}
+            title={pickText(locale, 'রুটিনের ছবি বা ফাইল যুক্ত করুন', 'Attach routine image or file')}
+            aria-label="Attach routine file"
+            className="rm-btn-secondary rm-press inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl disabled:opacity-45"
+          >
+            <Paperclip className="h-4 w-4" style={{ color: 'var(--rm-ochre)' }} />
+          </button>
+          <input
             type="text"
             value={input}
             onChange={(e) => setInput(e.target.value)}
             placeholder={pickText(
               locale,
-              'রুটিন, প্ল্যান বা যেকোনো প্রশ্ন লিখুন...',
-              'Ask for a routine, plan, or anything...',
+              'রুটিন ফাইল/ছবি দিন বা প্রশ্ন লিখুন...',
+              'Attach a routine or ask anything...',
             )}
             className="rm-input flex-1 rounded-xl px-3.5 py-2.5 text-sm"
             autoFocus
           />
           <button
             type="submit"
-            disabled={!input.trim() || busy}
+            disabled={(!input.trim() && !attachment) || busy}
             aria-label="Send"
             className="rm-btn-primary inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl disabled:opacity-45"
           >

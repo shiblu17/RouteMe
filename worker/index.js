@@ -640,6 +640,8 @@ Return ONLY valid JSON object:
         if (url.pathname === '/api/ai/chat' && request.method === 'POST') {
           const body = await request.json().catch(() => null);
           const message = String(body?.message ?? '').trim();
+          const attachment =
+            body?.attachment && typeof body.attachment === 'object' ? body.attachment : null;
           const locale = body?.locale === 'en' ? 'en' : 'bn';
           const todayKey = String(body?.todayKey ?? new Date().toISOString().slice(0, 10));
           const ctx = body?.context && typeof body.context === 'object' ? body.context : {};
@@ -653,9 +655,26 @@ Return ONLY valid JSON object:
                 .filter((m) => m.content)
             : [];
 
-          if (!message) {
-            return json({ error: 'Message is required.' }, 400);
+          if (!message && !attachment) {
+            return json({ error: 'Message or routine attachment is required.' }, 400);
           }
+
+          const effectiveMessage =
+            message ||
+            (locale === 'en'
+              ? 'Analyze this attached routine carefully and propose where each item belongs (Alarms, Tasks, Habits, Study Milestones).'
+              : 'এই সংযুক্ত রুটিনটি ভালোভাবে বিশ্লেষণ করে কোনটি অ্যালার্ম, কোনটি টাস্ক, কোনটি হ্যাবিট এবং কোনটি স্টাডি মাইলস্টোনে যাবে তা ঠিক করে প্ল্যান প্রস্তাব করো।');
+
+          const attachedText =
+            attachment?.kind === 'text' && typeof attachment.data === 'string'
+              ? `\n\n[Attached routine file: ${String(attachment.name || 'routine.txt')}]\n${attachment.data.slice(0, 4000)}`
+              : '';
+          const imageBase64 =
+            attachment?.kind === 'image' && typeof attachment.data === 'string'
+              ? attachment.data
+              : null;
+          const imageMime =
+            typeof attachment?.mimeType === 'string' ? attachment.mimeType : 'image/jpeg';
 
           const tomorrowDate = new Date(`${todayKey}T00:00:00Z`);
           tomorrowDate.setUTCDate(tomorrowDate.getUTCDate() + 1);
@@ -693,7 +712,18 @@ Core Rules:
    - First list the fixed slots they mentioned, then explicitly identify the **empty free windows** between them (morning before, midday gap, evening/night after).
    - Smartly fill those free gaps with realistic, high-value activities matched to energy level (deep study/hard tasks in high-energy morning gaps, light errands/rest/route stops in midday gaps, revision/exercise/reflection in evening/night gaps) — AND always include short rest & meal buffers!
    - Include BOTH their fixed items AND the suggested gap-filling items in "proposedActions" so the user can uncheck any suggestion before approving!
-5. PERMISSION-FIRST: Never claim items are already saved in the app before the user approves them.
+5. ROUTINE FILE / IMAGE CLASSIFICATION EXPERT:
+   When the user attaches a routine file or image/screenshot:
+   - Carefully read EVERY time slot and activity.
+   - Smartly decide which RouteMe sector each item belongs in:
+     * Wake-up, departure, prayer/critical fixed times -> add_alarm (HH:MM 24h)
+     * Daily recurring practices (exercise, reading, drinking water, sleep) -> add_habit
+     * Academic classes, subjects, chapters, exam prep -> add_milestone (subject, chapter, keywords, scheduledTime)
+     * One-off errands, assignments, meetings, chores -> add_task (timeBlock, category, priority, dueDate)
+     * Outside places/errands -> add_stop
+   - You may return up to 12 items in "proposedActions" for a full routine file!
+   - Briefly explain in ${replyLang} why you placed items into Alarms, Tasks, Habits, and Study.
+6. PERMISSION-FIRST: Never claim items are already saved in the app before the user approves them.
 
 Few-shot example for routine request ("সকালের পড়ার রুটিন সাজিয়ে দাও"):
 {
@@ -728,29 +758,36 @@ Allowed action types:
 
           let result = null;
           let provider = 'rule-parser';
+          let extractedRoutineFromVision = '';
 
-          // 1) Try Google Gemini 3.8 Flash first (8s safety timeout)
+          // 1) Try Google Gemini 3.8 Flash first (supports multimodal image routine natively!)
           if (env.GEMINI_API_KEY) {
             try {
+              const userParts = [{ text: `${effectiveMessage}${attachedText}` }];
+              if (imageBase64) {
+                userParts.push({
+                  inlineData: { mimeType: imageMime, data: imageBase64 },
+                });
+              }
               const gContents = [
                 ...history.map((m) => ({
                   role: m.role === 'assistant' ? 'model' : 'user',
                   parts: [{ text: m.content }],
                 })),
-                { role: 'user', parts: [{ text: message }] },
+                { role: 'user', parts: userParts },
               ];
               const gRes = await fetch(
                 `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent?key=${env.GEMINI_API_KEY}`,
                 {
                   method: 'POST',
                   headers: { 'Content-Type': 'application/json' },
-                  signal: AbortSignal.timeout(8000),
+                  signal: AbortSignal.timeout(9000),
                   body: JSON.stringify({
                     systemInstruction: { parts: [{ text: sysPrompt }] },
                     contents: gContents,
                     generationConfig: {
                       responseMimeType: 'application/json',
-                      temperature: 0.45,
+                      temperature: 0.35,
                       thinkingConfig: { thinkingBudget: 0 },
                     },
                   }),
@@ -768,7 +805,7 @@ Allowed action types:
                       : [];
                   result = {
                     reply: parsed.reply,
-                    proposedActions: list.slice(0, 8),
+                    proposedActions: list.slice(0, 12),
                   };
                   provider = 'gemini';
                 }
@@ -778,23 +815,47 @@ Allowed action types:
             }
           }
 
+          // 1.5) If image attached and Gemini unavailable, extract text via Workers AI Vision model
+          if (!result && imageBase64 && env.AI) {
+            try {
+              const binaryStr = atob(imageBase64);
+              const imgBytes = new Uint8Array(binaryStr.length);
+              for (let i = 0; i < binaryStr.length; i++) {
+                imgBytes[i] = binaryStr.charCodeAt(i);
+              }
+              const vRes = await env.AI.run('@cf/meta/llama-3.2-11b-vision-instruct', {
+                image: Array.from(imgBytes),
+                prompt:
+                  'Read and transcribe every single line, time, day, subject, and activity from this routine/schedule image accurately as plain text.',
+                max_tokens: 900,
+              });
+              const vText = String(vRes?.response ?? vRes?.description ?? '').trim();
+              if (vText) {
+                extractedRoutineFromVision = `\n\n[Extracted text from routine image: ${String(attachment?.name || 'routine.jpg')}]\n${vText.slice(0, 4000)}`;
+              }
+            } catch {
+              // Continue gracefully
+            }
+          }
+
           // 2) Cloudflare Workers AI: Llama 3.3 70B first, then 8B fallback
           if (!result && env.AI) {
             const models = [
               '@cf/meta/llama-3.3-70b-instruct-fp8-fast',
               '@cf/meta/llama-3.1-8b-instruct-fast',
             ];
+            const finalUserContent = `${effectiveMessage}${attachedText}${extractedRoutineFromVision}`;
             for (const model of models) {
               try {
                 const aiRes = await env.AI.run(model, {
                   messages: [
                     { role: 'system', content: sysPrompt },
                     ...history,
-                    { role: 'user', content: message },
+                    { role: 'user', content: finalUserContent },
                   ],
                   response_format: { type: 'json_object' },
                   temperature: 0.25,
-                  max_tokens: 1200,
+                  max_tokens: 1500,
                 });
                 const parsed = extractJsonValue(aiRes?.response ?? aiRes);
                 if (parsed && typeof parsed.reply === 'string') {
@@ -805,7 +866,7 @@ Allowed action types:
                       : [];
                   result = {
                     reply: parsed.reply,
-                    proposedActions: list.slice(0, 8),
+                    proposedActions: list.slice(0, 12),
                   };
                   provider = model.includes('70b') ? 'workers-ai-70b' : 'workers-ai-8b';
                   break;
