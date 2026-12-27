@@ -1826,13 +1826,29 @@ Times must be 24-hour HH:MM format (e.g. 09:00, 14:30). If endTime is missing, a
 Return ONLY valid JSON:
 {"classes":[{"dayOfWeek":0,"subject":"...","teacher":"...","room":"...","startTime":"09:00","endTime":"10:00"}]}`;
 
+          const parseDayOfWeek = (val) => {
+            if (typeof val === 'number' && val >= 0 && val <= 6) return Math.floor(val);
+            const s = String(val ?? '').trim().toLowerCase();
+            if (/^[0-6]$/.test(s)) return Number(s);
+            if (/sun|রবি/.test(s)) return 0;
+            if (/mon|সোম/.test(s)) return 1;
+            if (/tue|মঙ্গল/.test(s)) return 2;
+            if (/wed|বুধ/.test(s)) return 3;
+            if (/thu|বৃহ/.test(s)) return 4;
+            if (/fri|শুক্র/.test(s)) return 5;
+            if (/sat|শনি/.test(s)) return 6;
+            return -1;
+          };
+
           const normalizeClasses = (arr) => {
             if (!Array.isArray(arr)) return [];
             return arr
               .map((c) => {
-                const dow = Number(c?.dayOfWeek);
-                const subject = String(c?.subject ?? '').trim();
-                const teacher = String(c?.teacher ?? '').trim() || (locale === 'en' ? 'TBA' : 'নির্ধারিত নয়');
+                const dow = parseDayOfWeek(c?.dayOfWeek ?? c?.day);
+                const subject = String(c?.subject ?? c?.course ?? c?.name ?? '').trim();
+                const teacher =
+                  String(c?.teacher ?? c?.instructor ?? c?.faculty ?? '').trim() ||
+                  (locale === 'en' ? 'TBA' : 'নির্ধারিত নয়');
                 const startTime =
                   typeof c?.startTime === 'string' && /^\d{1,2}:\d{2}$/.test(c.startTime.trim())
                     ? c.startTime.trim().padStart(5, '0')
@@ -1841,9 +1857,9 @@ Return ONLY valid JSON:
                   typeof c?.endTime === 'string' && /^\d{1,2}:\d{2}$/.test(c.endTime.trim())
                     ? c.endTime.trim().padStart(5, '0')
                     : '10:00';
-                if (!subject || Number.isNaN(dow) || dow < 0 || dow > 6) return null;
+                if (!subject || dow < 0 || dow > 6) return null;
                 return {
-                  dayOfWeek: Math.floor(dow),
+                  dayOfWeek: dow,
                   subject,
                   teacher,
                   room: c?.room ? String(c.room).trim() : undefined,
@@ -1963,24 +1979,39 @@ Return ONLY valid JSON:
           }
 
           if (classes.length === 0 && env.AI && (attachedText || visionText)) {
-            try {
-              const aiRes = await env.AI.run('@cf/meta/llama-3.3-70b-instruct-fp8-fast', {
-                messages: [
-                  { role: 'system', content: sysPrompt },
-                  { role: 'user', content: `${attachedText}\n${visionText}`.trim() },
-                ],
-                response_format: { type: 'json_object' },
-                temperature: 0.1,
-                max_tokens: 1600,
-              });
-              const parsed = extractJsonValue(aiRes?.response ?? aiRes);
-              const norm = normalizeClasses(Array.isArray(parsed?.classes) ? parsed.classes : parsed);
-              if (norm.length > 0) {
-                classes = norm;
-                provider = visionText ? 'workers-ai-vision+70b' : 'workers-ai-70b';
+            const cfModels = [
+              '@cf/meta/llama-3.1-8b-instruct-fast',
+              '@cf/meta/llama-3.3-70b-instruct-fp8-fast',
+            ];
+            for (const model of cfModels) {
+              try {
+                const aiRes = await env.AI.run(model, {
+                  messages: [
+                    { role: 'system', content: sysPrompt },
+                    { role: 'user', content: `${attachedText}\n${visionText}`.trim() },
+                  ],
+                  response_format: { type: 'json_object' },
+                  temperature: 0.1,
+                  max_tokens: 1400,
+                });
+                const parsed = extractJsonValue(aiRes?.response ?? aiRes);
+                const norm = normalizeClasses(
+                  Array.isArray(parsed?.classes) ? parsed.classes : parsed,
+                );
+                if (norm.length > 0) {
+                  classes = norm;
+                  provider = model.includes('70b')
+                    ? visionText
+                      ? 'workers-ai-vision+70b'
+                      : 'workers-ai-70b'
+                    : visionText
+                      ? 'workers-ai-vision+8b'
+                      : 'workers-ai-8b';
+                  break;
+                }
+              } catch {
+                // Try next model
               }
-            } catch {
-              // Fall through
             }
           }
 
