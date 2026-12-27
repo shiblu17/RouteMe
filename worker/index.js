@@ -462,9 +462,14 @@ Return ONLY valid JSON object:
                 {
                   method: 'POST',
                   headers: { 'Content-Type': 'application/json' },
+                  signal: AbortSignal.timeout(8000),
                   body: JSON.stringify({
                     contents: [{ parts: [{ text: prompt }] }],
-                    generationConfig: { responseMimeType: 'application/json', temperature: 0.4 },
+                    generationConfig: {
+                      responseMimeType: 'application/json',
+                      temperature: 0.4,
+                      thinkingConfig: { thinkingBudget: 0 },
+                    },
                   }),
                 },
               );
@@ -705,10 +710,15 @@ If user just asks a question or wants a plan/advice, set "actions":[] unless the
                 {
                   method: 'POST',
                   headers: { 'Content-Type': 'application/json' },
+                  signal: AbortSignal.timeout(8000),
                   body: JSON.stringify({
                     systemInstruction: { parts: [{ text: sysPrompt }] },
                     contents: gContents,
-                    generationConfig: { responseMimeType: 'application/json', temperature: 0.35 },
+                    generationConfig: {
+                      responseMimeType: 'application/json',
+                      temperature: 0.35,
+                      thinkingConfig: { thinkingBudget: 0 },
+                    },
                   }),
                 },
               );
