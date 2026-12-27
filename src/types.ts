@@ -106,6 +106,7 @@ export interface FocusSession {
   id: string;
   date: string; // YYYY-MM-DD
   minutes: number;
+  distractions?: number;
   completedAt: string;
 }
 

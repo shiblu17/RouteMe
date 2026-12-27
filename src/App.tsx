@@ -925,12 +925,20 @@ export function App() {
 
   const handleMoveStop = (id: string, direction: 'up' | 'down') => {
     setRouteStops((prev) => {
-      const idx = prev.findIndex((s) => s.id === id);
-      if (idx === -1) return prev;
-      const targetIdx = direction === 'up' ? idx - 1 : idx + 1;
-      if (targetIdx < 0 || targetIdx >= prev.length) return prev;
+      const target = prev.find((s) => s.id === id);
+      if (!target) return prev;
+      const targetDate = target.date || getLocalDateKey();
+      const sameDayIndices = prev
+        .map((s, i) => ((s.date || getLocalDateKey()) === targetDate ? i : -1))
+        .filter((i) => i !== -1);
+      const pos = sameDayIndices.indexOf(prev.findIndex((s) => s.id === id));
+      if (pos === -1) return prev;
+      const swapPos = direction === 'up' ? pos - 1 : pos + 1;
+      if (swapPos < 0 || swapPos >= sameDayIndices.length) return prev;
+      const idxA = sameDayIndices[pos];
+      const idxB = sameDayIndices[swapPos];
       const next = [...prev];
-      [next[idx], next[targetIdx]] = [next[targetIdx], next[idx]];
+      [next[idxA], next[idxB]] = [next[idxB], next[idxA]];
       return next;
     });
   };
@@ -950,6 +958,16 @@ export function App() {
       { ...input, id: makeId(), solvedCount: 0, lastTriggeredDate: null },
     ]);
     showToast(pickText(locale, 'অ্যালার্ম সেট হয়েছে', 'Alarm scheduled'));
+  };
+
+  const handleUpdateAlarm = (
+    id: string,
+    input: Omit<AlarmItem, 'id' | 'solvedCount' | 'lastTriggeredDate'>,
+  ) => {
+    setAlarms((prev) =>
+      prev.map((a) => (a.id === id ? { ...a, ...input } : a)),
+    );
+    showToast(pickText(locale, 'অ্যালার্ম আপডেট হয়েছে', 'Alarm updated'));
   };
 
   const handleMarkAlarmSolved = (id: string) => {
@@ -1042,6 +1060,7 @@ export function App() {
           timeBlock: 'evening',
           category: 'work',
           isTopPriority: false,
+          dueDate: d3,
           notes: `${pickText(locale, 'তারিখ:', 'Target:')} ${d3}`,
           createdAt: new Date().toISOString(),
         },
@@ -1057,6 +1076,7 @@ export function App() {
           timeBlock: 'evening',
           category: 'work',
           isTopPriority: false,
+          dueDate: d7,
           notes: `${pickText(locale, 'তারিখ:', 'Target:')} ${d7}`,
           createdAt: new Date().toISOString(),
         },
@@ -1075,13 +1095,14 @@ export function App() {
   };
 
   const handleCompleteFocusSession = useCallback(
-    (minutes: number) => {
+    (minutes: number, distractions = 0) => {
       setFocusSessions((prev) => [
         ...prev,
         {
           id: crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`,
           date: getLocalDateKey(),
           minutes,
+          distractions,
           completedAt: new Date().toISOString(),
         },
       ]);
@@ -1470,6 +1491,7 @@ export function App() {
               alarms={alarms}
               locale={locale}
               onAddAlarm={handleAddAlarm}
+              onUpdateAlarm={handleUpdateAlarm}
               onToggleAlarm={(id) =>
                 setAlarms((prev) => prev.map((a) => (a.id === id ? { ...a, enabled: !a.enabled } : a)))
               }

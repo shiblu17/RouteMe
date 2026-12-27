@@ -27,7 +27,7 @@ interface FocusAndNotesProps {
   todayFocusMinutes: number;
   focusDailyGoalMin: number;
   onChangeScratchpad: (value: string) => void;
-  onCompleteSession: (minutes: number) => void;
+  onCompleteSession: (minutes: number, distractions: number) => void;
 }
 
 const PRESETS = [
@@ -113,14 +113,14 @@ export function FocusAndNotes({
         setLockEndAt(null);
         setIsRunning(false);
         if (durationSeconds >= 10 * 60) {
-          onCompleteSession(Math.round(durationSeconds / 60));
+          onCompleteSession(Math.round(durationSeconds / 60), distractions);
         }
       }
     };
     tick();
     const interval = window.setInterval(tick, 500);
     return () => window.clearInterval(interval);
-  }, [isRunning, lockEndAt, durationSeconds, onCompleteSession]);
+  }, [isRunning, lockEndAt, durationSeconds, distractions, onCompleteSession]);
 
   // Sync native Hard Lock: Back block + Immersive Fullscreen + Screen Pinning + DND (Calls Allowed)
   useEffect(() => {

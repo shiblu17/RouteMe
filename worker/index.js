@@ -122,16 +122,16 @@ export default {
 
           const origin = url.origin;
           return json({
-            versionCode: 8,
-            versionName: '1.7',
+            versionCode: 9,
+            versionName: '1.8',
             downloadUrl:
               'https://github.com/shiblu17/RouteMe/releases/latest/download/RouteMe.apk',
             webHash: ota?.webHash || null,
             webBundleSize: ota?.size || null,
             webBundleUrl: ota?.webHash ? `${origin}/ota/bundle.zip?v=${ota.webHash}` : null,
             notes: {
-              bn: 'নো-এক্সিট হার্ড ফোকাস লক (v1.7): ব্যাক বাটন ব্লক, ইমার্সিভ ফুলস্ক্রিন, কোনো এক্সিট বাটন নেই — শুধু কল ধরা যাবে।',
-              en: 'No-Exit Hard Focus Lock (v1.7): Back button blocked, immersive fullscreen, zero exit button — incoming calls allowed.',
+              bn: 'সব বাগ ফিক্স (v1.8): নেটিভ অ্যালার্ম repeatDays/Gradual/BootReceiver, অ্যালার্ম এডিট, রুট স্টপ রিঅর্ডার, রিভিশন তারিখ, কুইজ হিন্ট মাস্কিং ও ফোকাস ডিস্ট্র্যাকশন সেভ।',
+              en: 'Full bugfix release (v1.8): native repeatDays/Gradual/BootReceiver, Edit Alarm, date-scoped Route reorder, revision dueDates, masked quiz hints & focus distraction logging.',
             },
             updatedAt: ota?.builtAt || '2026-12-27',
           });

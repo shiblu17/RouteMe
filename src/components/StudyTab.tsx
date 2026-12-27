@@ -77,11 +77,14 @@ export function StudyTab({
       setQuizError('');
     } else {
       setShakeKey((k) => k + 1);
+      const maskedHints = allowedKeywords
+        .map((kw) => `${kw.slice(0, 1)}${'•'.repeat(Math.max(2, kw.length - 1))}`)
+        .join(', ');
       setQuizError(
         pickText(
           locale,
-          `উত্তরে মূল কী-ওয়ার্ড পাওয়া যায়নি (${allowedKeywords.join(', ')})। আবার চেষ্টা করুন!`,
-          `Missing key concept (${allowedKeywords.join(', ')}). Review and try again!`,
+          `উত্তরে মূল ধারণা পাওয়া যায়নি (${allowedKeywords.length}টি কী-ওয়ার্ড, হিন্ট: ${maskedHints})। আবার চেষ্টা করুন!`,
+          `Missing key concept (${allowedKeywords.length} keyword(s), hint: ${maskedHints}). Review and try again!`,
         ),
       );
     }

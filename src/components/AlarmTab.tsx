@@ -4,6 +4,7 @@ import {
   Calculator,
   HelpCircle,
   Music,
+  Pencil,
   Play,
   Plus,
   Repeat,
@@ -11,6 +12,7 @@ import {
   ShieldCheck,
   Trash2,
   Volume2,
+  X,
 } from 'lucide-react';
 import { useEffect, useState, type FormEvent } from 'react';
 import { pickText } from '../i18n';
@@ -52,15 +54,21 @@ interface AlarmTabProps {
   alarms: AlarmItem[];
   locale: Locale;
   onAddAlarm: (input: Omit<AlarmItem, 'id' | 'solvedCount' | 'lastTriggeredDate'>) => void;
+  onUpdateAlarm: (id: string, input: Omit<AlarmItem, 'id' | 'solvedCount' | 'lastTriggeredDate'>) => void;
   onToggleAlarm: (id: string) => void;
   onDeleteAlarm: (id: string) => void;
   onTestAlarm: (alarm: AlarmItem) => void;
 }
 
-function getTimeUntilAlarm(timeStr: string, repeatDays: number[] | undefined, locale: Locale): string {
+function getTimeUntilAlarm(
+  timeStr: string,
+  repeatDays: number[] | undefined,
+  nowMs: number,
+  locale: Locale,
+): string {
   if (!timeStr.includes(':')) return '';
   const [hh, mm] = timeStr.split(':').map(Number);
-  const now = new Date();
+  const now = new Date(nowMs);
   let target: Date | null = null;
   for (let offset = 0; offset <= 7; offset++) {
     const candidate = new Date(now);
@@ -90,10 +98,13 @@ export function AlarmTab({
   alarms,
   locale,
   onAddAlarm,
+  onUpdateAlarm,
   onToggleAlarm,
   onDeleteAlarm,
   onTestAlarm,
 }: AlarmTabProps) {
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [nowMs, setNowMs] = useState(() => Date.now());
   const [label, setLabel] = useState('');
   const [time, setTime] = useState('06:30');
   const [challengeType, setChallengeType] = useState<AlarmChallengeType>('math');
@@ -106,6 +117,12 @@ export function AlarmTab({
     exactAlarm: true,
   });
   const isNative = isNativeAlarmSupported();
+
+  // Refresh countdown text every 30s without manual reload
+  useEffect(() => {
+    const id = window.setInterval(() => setNowMs(Date.now()), 30000);
+    return () => window.clearInterval(id);
+  }, []);
 
   useEffect(() => {
     if (!isNative) return;
@@ -127,10 +144,32 @@ export function AlarmTab({
     );
   };
 
+  const resetForm = () => {
+    setEditingId(null);
+    setLabel('');
+    setTime('06:30');
+    setChallengeType('math');
+    setRingtone('classic');
+    setRepeatDays([]);
+    setVolumeMode('max');
+    setWakeCheckEnabled(true);
+  };
+
+  const startEdit = (alarm: AlarmItem) => {
+    setEditingId(alarm.id);
+    setLabel(alarm.label);
+    setTime(alarm.time);
+    setChallengeType(alarm.challengeType);
+    setRingtone(alarm.ringtone ?? 'classic');
+    setRepeatDays(alarm.repeatDays ?? []);
+    setVolumeMode(alarm.volumeMode ?? 'max');
+    setWakeCheckEnabled(Boolean(alarm.wakeCheckEnabled));
+  };
+
   const handleSubmitNew = (e: FormEvent) => {
     e.preventDefault();
     const trimmed = label.trim() || pickText(locale, 'ঘুম থেকে ওঠার অ্যালার্ম', 'Wake-up alarm');
-    onAddAlarm({
+    const payload = {
       label: trimmed,
       time,
       enabled: true,
@@ -139,8 +178,14 @@ export function AlarmTab({
       repeatDays: repeatDays.length === 0 || repeatDays.length === 7 ? undefined : repeatDays,
       volumeMode,
       wakeCheckEnabled,
-    });
-    setLabel('');
+    };
+    if (editingId) {
+      onUpdateAlarm(editingId, payload);
+      resetForm();
+    } else {
+      onAddAlarm(payload);
+      setLabel('');
+    }
   };
 
   const challengeLabel = (type: AlarmChallengeType) => {
@@ -228,11 +273,25 @@ export function AlarmTab({
       </div>
 
       <form onSubmit={handleSubmitNew} className="rm-card space-y-3 rounded-2xl p-4 sm:p-5">
-        <div className="flex items-center gap-2">
-          <AlarmClock className="h-4 w-4" style={{ color: 'var(--rm-brand)' }} />
-          <h2 className="font-display text-base font-bold">
-            {pickText(locale, 'নতুন No-Snooze অ্যালার্ম', 'New No-Snooze Alarm')}
-          </h2>
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <AlarmClock className="h-4 w-4" style={{ color: 'var(--rm-brand)' }} />
+            <h2 className="font-display text-base font-bold">
+              {editingId
+                ? pickText(locale, 'অ্যালার্ম এডিট করুন', 'Edit Alarm')
+                : pickText(locale, 'নতুন No-Snooze অ্যালার্ম', 'New No-Snooze Alarm')}
+            </h2>
+          </div>
+          {editingId && (
+            <button
+              type="button"
+              onClick={resetForm}
+              className="rm-btn-secondary rm-press inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold"
+            >
+              <X className="h-3 w-3" />
+              {pickText(locale, 'বাতিল', 'Cancel')}
+            </button>
+          )}
         </div>
 
         <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
@@ -356,7 +415,9 @@ export function AlarmTab({
             className="rm-btn-primary inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-semibold"
           >
             <Plus className="h-4 w-4" />
-            {pickText(locale, 'অ্যালার্ম সেট করুন', 'Set Alarm')}
+            {editingId
+              ? pickText(locale, 'আপডেট সেভ করুন', 'Save Changes')
+              : pickText(locale, 'অ্যালার্ম সেট করুন', 'Set Alarm')}
           </button>
         </div>
       </form>
@@ -428,7 +489,7 @@ export function AlarmTab({
                     {alarm.wakeCheckEnabled
                       ? ` • ${pickText(locale, 'চেক-ইন চালু', '5m check')}`
                       : ''}
-                    {alarm.enabled && ` • ${getTimeUntilAlarm(alarm.time, alarm.repeatDays, locale)}`}
+                    {alarm.enabled && ` • ${getTimeUntilAlarm(alarm.time, alarm.repeatDays, nowMs, locale)}`}
                     {` • ${pickText(locale, 'সলভ:', 'Solved:')} ${alarm.solvedCount}`}
                   </p>
                 </div>
@@ -473,6 +534,16 @@ export function AlarmTab({
                       alarm.enabled ? 'translate-x-5' : 'translate-x-0'
                     }`}
                   />
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => startEdit(alarm)}
+                  aria-label="Edit alarm"
+                  className="rm-press rounded-lg p-1.5 opacity-60 hover:opacity-100"
+                  style={{ color: 'var(--rm-ink)' }}
+                >
+                  <Pencil className="h-4 w-4" />
                 </button>
 
                 <button

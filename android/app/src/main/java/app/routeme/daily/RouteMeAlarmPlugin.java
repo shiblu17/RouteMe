@@ -40,6 +40,8 @@ public class RouteMeAlarmPlugin extends Plugin {
         String time = call.getString("time");
         String challenge = call.getString("challengeType", "math");
         String ringtone = call.getString("ringtone", "classic");
+        String repeatDays = call.getString("repeatDays", "");
+        String volumeMode = call.getString("volumeMode", "max");
 
         if (id == null || time == null) {
             call.reject("Missing id or time");
@@ -47,7 +49,7 @@ public class RouteMeAlarmPlugin extends Plugin {
         }
 
         try {
-            AlarmReceiver.scheduleNext(getContext(), id, label, time, challenge, ringtone);
+            AlarmReceiver.scheduleNext(getContext(), id, label, time, challenge, ringtone, repeatDays, volumeMode);
             call.resolve();
         } catch (Exception e) {
             call.reject("Failed to schedule alarm: " + e.getMessage());
@@ -76,7 +78,8 @@ public class RouteMeAlarmPlugin extends Plugin {
         String time = call.getString("time", "");
         String challenge = call.getString("challengeType", "math");
         String ringtone = call.getString("ringtone", "classic");
-        AlarmReceiver.startRinging(getContext(), id, label, time, challenge, ringtone);
+        String volumeMode = call.getString("volumeMode", "max");
+        AlarmReceiver.startRinging(getContext(), id, label, time, challenge, ringtone, volumeMode);
         call.resolve();
     }
 

@@ -45,6 +45,8 @@ interface RouteMeAlarmNative {
     time: string;
     challengeType: AlarmChallengeType;
     ringtone: AlarmRingtone;
+    repeatDays: string;
+    volumeMode: string;
   }): Promise<void>;
   cancelAlarm(opts: { id: string }): Promise<void>;
   stopRinging(): Promise<void>;
@@ -54,6 +56,7 @@ interface RouteMeAlarmNative {
     time: string;
     challengeType: AlarmChallengeType;
     ringtone: AlarmRingtone;
+    volumeMode: string;
   }): Promise<void>;
   getActiveAlarm(): Promise<ActiveNativeAlarm>;
   getPermissionStatus(): Promise<AlarmPermissionStatus>;
@@ -93,6 +96,8 @@ export async function syncNativeAlarm(alarm: AlarmItem): Promise<void> {
         time: alarm.time,
         challengeType: alarm.challengeType,
         ringtone: alarm.ringtone ?? 'classic',
+        repeatDays: alarm.repeatDays && alarm.repeatDays.length > 0 ? alarm.repeatDays.join(',') : '',
+        volumeMode: alarm.volumeMode ?? 'max',
       });
     } else {
       await NativePlugin.cancelAlarm({ id: alarm.id });
@@ -129,6 +134,7 @@ export async function testNativeAlarmSound(alarm: AlarmItem): Promise<void> {
       time: alarm.time,
       challengeType: alarm.challengeType,
       ringtone: alarm.ringtone ?? 'classic',
+      volumeMode: alarm.volumeMode ?? 'max',
     });
   } catch {
     // Ignore

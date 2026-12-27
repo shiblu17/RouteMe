@@ -85,8 +85,14 @@ export function ProgressTab({
     const mins = focusSessions
       .filter((s) => s.date === key)
       .reduce((sum, s) => sum + s.minutes, 0);
-    const dt = tasks.filter((t) => (t.dueDate || t.createdAt.slice(0, 10)) === key);
-    const dtPct = dt.length === 0 ? 0 : Math.round((dt.filter((t) => t.completed).length / dt.length) * 100);
+    const dt = tasks.filter((t) => {
+      if (t.recurrence && t.recurrence !== 'none') return true;
+      return (t.dueDate || t.createdAt.slice(0, 10)) === key;
+    });
+    const dtDone = dt.filter((t) =>
+      t.recurrence && t.recurrence !== 'none' ? t.lastCompletedDate === key : t.completed,
+    ).length;
+    const dtPct = dt.length === 0 ? 0 : Math.round((dtDone / dt.length) * 100);
     const dhDone = habits.filter((h) => isHabitDoneOn(h, key)).length;
     const dhPct = habits.length === 0 ? 0 : Math.round((dhDone / habits.length) * 100);
     const focusPct = focusDailyGoalMin === 0 ? 0 : Math.min(100, Math.round((mins / focusDailyGoalMin) * 100));
@@ -115,8 +121,9 @@ export function ProgressTab({
   const studyPct = milestones.length === 0 ? 0 : Math.round((studyDone / milestones.length) * 100);
 
   const totalAlarmsSolved = alarms.reduce((sum, a) => sum + a.solvedCount, 0);
+  const totalDistractions = focusSessions.reduce((sum, s) => sum + (s.distractions ?? 0), 0);
 
-  const overallScore = Math.round((tasksPct + habitsPct + stopsPct + studyPct) / 4);
+  const overallScore = Math.round((tasksPct + habitsPct + stopsPct + focusGoalPct) / 4);
 
   const radius = 34;
   const circumference = 2 * Math.PI * radius;
@@ -279,12 +286,15 @@ export function ProgressTab({
           </div>
         </div>
 
-        <div className="mb-2 flex items-center justify-between text-xs">
+        <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-xs">
           <span style={{ color: 'var(--rm-muted)' }}>
             {pickText(locale, 'আজকের ফোকাস:', 'Today:')} <strong className="font-mono-num" style={{ color: 'var(--rm-ink)' }}>{todayFocusMin} / {focusDailyGoalMin}m</strong>
           </span>
           <span className="font-mono-num text-[11px] font-semibold" style={{ color: 'var(--rm-pine)' }}>
             {pickText(locale, 'সপ্তাহ:', '7d:')} {weeklyFocusMin}m ({focusGoalPct}%)
+            {totalDistractions > 0
+              ? ` • ${pickText(locale, 'ব্রেক:', 'Breaks:')} ${totalDistractions}`
+              : ''}
           </span>
         </div>
 
