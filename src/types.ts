@@ -119,6 +119,14 @@ export interface DailyReflection {
   updatedAt: string;
 }
 
+export interface MonthlyGoal {
+  id: string;
+  title: string;
+  monthKey: string; // YYYY-MM
+  target: number;
+  current: number;
+}
+
 export type ActiveTab = 'tasks' | 'habits' | 'route' | 'alarm' | 'study' | 'focus' | 'progress';
 
 export type ThemeMode = 'light' | 'dark';
@@ -144,6 +152,7 @@ export interface SyncData {
   focusSessions?: FocusSession[];
   focusDailyGoalMin?: number;
   reflections?: Record<string, DailyReflection>;
+  monthlyGoals?: MonthlyGoal[];
   theme?: ThemeMode;
   locale?: Locale;
   clockFormat?: ClockFormat;

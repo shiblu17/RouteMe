@@ -35,6 +35,7 @@ import { StudyTab } from './components/StudyTab';
 import { TaskCard } from './components/TaskCard';
 import { UpdateBanner } from './components/UpdateBanner';
 import { DateNavBar } from './components/DateNavBar';
+import { DailyBriefingCard } from './components/DailyBriefingCard';
 import {
   loginApi,
   logoutApi,
@@ -53,6 +54,7 @@ import {
   stopNativeAlarm,
   syncNativeAlarm,
   testNativeAlarmSound,
+  setNativeNightlyReminder,
   updateNativeHomeWidget,
 } from './nativeAlarm';
 import { triggerRingtoneBurst } from './ringtones';
@@ -74,6 +76,7 @@ import {
   loadFocusSessions,
   loadHabits,
   loadLocale,
+  loadMonthlyGoals,
   loadNightlyReminder,
   loadOnboardingDone,
   loadReflections,
@@ -92,6 +95,7 @@ import {
   saveFocusSessions,
   saveHabits,
   saveLocale,
+  saveMonthlyGoals,
   saveNightlyReminder,
   saveOnboardingDone,
   saveReflections,
@@ -115,6 +119,7 @@ import type {
   Habit,
   HabitCategory,
   Locale,
+  MonthlyGoal,
   RouteStop,
   StudyMilestone,
   SyncData,
@@ -168,6 +173,7 @@ export function App() {
   const [appPinHash, setAppPinHash] = useState<string | null>(loadAppPinHash);
   const [pinUnlocked, setPinUnlocked] = useState(() => !loadAppPinHash());
   const [nightlyReminder, setNightlyReminder] = useState<boolean>(loadNightlyReminder);
+  const [monthlyGoals, setMonthlyGoals] = useState<MonthlyGoal[]>(loadMonthlyGoals);
   const nightlyRemindedDateRef = useRef<string>('');
   const [theme, setTheme] = useState<ThemeMode>(loadTheme);
   const [locale, setLocale] = useState<Locale>(loadLocale);
@@ -498,6 +504,12 @@ export function App() {
   useEffect(() => saveWakeCheckPending(wakeCheckPending), [wakeCheckPending]);
   useEffect(() => saveAppPinHash(appPinHash), [appPinHash]);
   useEffect(() => saveNightlyReminder(nightlyReminder), [nightlyReminder]);
+  useEffect(() => saveMonthlyGoals(monthlyGoals), [monthlyGoals]);
+  useEffect(() => {
+    if (isNativeAlarmSupported()) {
+      setNativeNightlyReminder(nightlyReminder, 22, 0);
+    }
+  }, [nightlyReminder]);
 
   // Sync live stats to Android Home Screen Widget
   useEffect(() => {
@@ -589,6 +601,7 @@ export function App() {
     if (Array.isArray(data.focusSessions)) setFocusSessions(data.focusSessions);
     if (typeof data.focusDailyGoalMin === 'number') setFocusDailyGoalMin(data.focusDailyGoalMin);
     if (data.reflections && typeof data.reflections === 'object') setReflections(data.reflections);
+    if (Array.isArray(data.monthlyGoals)) setMonthlyGoals(data.monthlyGoals);
     if (data.theme === 'dark' || data.theme === 'light') setTheme(data.theme);
     if (data.locale === 'bn' || data.locale === 'en') setLocale(data.locale);
     if (data.clockFormat === '12h' || data.clockFormat === '24h') setClockFormat(data.clockFormat);
@@ -605,6 +618,7 @@ export function App() {
       focusSessions,
       focusDailyGoalMin,
       reflections,
+      monthlyGoals,
       theme,
       locale,
       clockFormat,
@@ -619,6 +633,7 @@ export function App() {
       focusSessions,
       focusDailyGoalMin,
       reflections,
+      monthlyGoals,
       theme,
       locale,
       clockFormat,
@@ -1192,6 +1207,28 @@ export function App() {
     }));
   };
 
+  const handleAddMonthlyGoal = (title: string, target: number) => {
+    setMonthlyGoals((prev) => [
+      { id: makeId(), title, monthKey: selectedDate.slice(0, 7), target, current: 0 },
+      ...prev,
+    ]);
+    showToast(pickText(locale, 'মাসিক লক্ষ্য যোগ হয়েছে', 'Monthly goal added'));
+  };
+
+  const handleStepMonthlyGoal = (id: string, delta: number) => {
+    setMonthlyGoals((prev) =>
+      prev.map((g) =>
+        g.id === id
+          ? { ...g, current: Math.max(0, Math.min(g.target, g.current + delta)) }
+          : g,
+      ),
+    );
+  };
+
+  const handleDeleteMonthlyGoal = (id: string) => {
+    setMonthlyGoals((prev) => prev.filter((g) => g.id !== id));
+  };
+
   const handleExportBackup = () => {
     try {
       const payload = {
@@ -1358,9 +1395,29 @@ export function App() {
                 </div>
               )}
 
+              <DailyBriefingCard
+                locale={locale}
+                pendingTaskTitles={tasksForSelectedDate.filter((t) => !t.completed).map((t) => t.title)}
+                habitCount={habits.length}
+                todayFocusMin={focusSessions
+                  .filter((s) => s.date === selectedDate)
+                  .reduce((sum, s) => sum + s.minutes, 0)}
+              />
+
               <QuickAddForm
                 locale={locale}
                 onAddTask={handleAddTask}
+                onVoiceAlarm={(label, time) => {
+                  handleAddAlarm({
+                    label,
+                    time,
+                    enabled: true,
+                    challengeType: 'math',
+                    ringtone: 'classic',
+                    volumeMode: 'max',
+                    wakeCheckEnabled: true,
+                  });
+                }}
                 topPriorityCount={topPriorityTasks.length}
               />
 
@@ -1672,8 +1729,12 @@ export function App() {
                 focusSessions={focusSessions}
                 focusDailyGoalMin={focusDailyGoalMin}
                 reflections={reflections}
+                monthlyGoals={monthlyGoals}
                 onChangeFocusGoal={setFocusDailyGoalMin}
                 onSaveReflection={handleSaveReflection}
+                onAddMonthlyGoal={handleAddMonthlyGoal}
+                onStepMonthlyGoal={handleStepMonthlyGoal}
+                onDeleteMonthlyGoal={handleDeleteMonthlyGoal}
               />
             </div>
           )}

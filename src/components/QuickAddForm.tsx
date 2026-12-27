@@ -20,10 +20,11 @@ interface SpeechRecognitionInstance {
 interface QuickAddFormProps {
   locale: Locale;
   onAddTask: (task: Omit<Task, 'id' | 'completed' | 'createdAt'>) => void;
+  onVoiceAlarm?: (label: string, time: string) => void;
   topPriorityCount: number;
 }
 
-export function QuickAddForm({ locale, onAddTask, topPriorityCount }: QuickAddFormProps) {
+export function QuickAddForm({ locale, onAddTask, onVoiceAlarm, topPriorityCount }: QuickAddFormProps) {
   const [title, setTitle] = useState('');
   const [priority, setPriority] = useState<Priority>('medium');
   const [timeBlock, setTimeBlock] = useState<TimeBlock>('morning');
@@ -65,6 +66,9 @@ export function QuickAddForm({ locale, onAddTask, topPriorityCount }: QuickAddFo
         setCategory(parsed.category);
         if (parsed.time) {
           setNotes(parsed.time);
+        }
+        if (parsed.wantAlarm && parsed.time && onVoiceAlarm) {
+          onVoiceAlarm(parsed.title || spoken, parsed.time);
         }
         setShowOptions(true);
       } catch {

@@ -6,6 +6,7 @@ import type {
   FocusSession,
   Habit,
   Locale,
+  MonthlyGoal,
   RouteStop,
   StudyMilestone,
   Task,
@@ -31,6 +32,7 @@ const REFLECTIONS_KEY = 'routeme_reflections_v1';
 const WAKE_CHECK_KEY = 'routeme_wake_check_v1';
 const APP_PIN_HASH_KEY = 'routeme_app_pin_hash_v1';
 const NIGHTLY_REMINDER_KEY = 'routeme_nightly_reminder_v1';
+const MONTHLY_GOALS_KEY = 'routeme_monthly_goals_v1';
 
 export function getLocalDateKey(date: Date = new Date()): string {
   const year = date.getFullYear();
@@ -338,4 +340,13 @@ export function saveNightlyReminder(enabled: boolean): void {
   } catch {
     // Ignore storage errors
   }
+}
+
+export function loadMonthlyGoals(): MonthlyGoal[] {
+  const data = safeLoad<MonthlyGoal[]>(MONTHLY_GOALS_KEY, []);
+  return Array.isArray(data) ? data : [];
+}
+
+export function saveMonthlyGoals(goals: MonthlyGoal[]): void {
+  safeSave(MONTHLY_GOALS_KEY, goals);
 }

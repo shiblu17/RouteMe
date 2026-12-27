@@ -232,6 +232,21 @@ public class RouteMeAlarmPlugin extends Plugin {
     }
 
     @PluginMethod
+    public void setNightlyReminder(PluginCall call) {
+        boolean enabled = Boolean.TRUE.equals(call.getBoolean("enabled", false));
+        int hour = call.getInt("hour", 22);
+        int minute = call.getInt("minute", 0);
+        try {
+            if (enabled) {
+                ReminderReceiver.scheduleDaily(getContext(), hour, minute);
+            } else {
+                ReminderReceiver.cancel(getContext());
+            }
+        } catch (Exception ignored) {}
+        call.resolve();
+    }
+
+    @PluginMethod
     public void setFocusMode(PluginCall call) {
         boolean active = Boolean.TRUE.equals(call.getBoolean("active", false));
         boolean enableDnd = Boolean.TRUE.equals(call.getBoolean("enableDnd", false));

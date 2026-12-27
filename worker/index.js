@@ -122,16 +122,16 @@ export default {
 
           const origin = url.origin;
           return json({
-            versionCode: 10,
-            versionName: '2.0',
+            versionCode: 11,
+            versionName: '2.1',
             downloadUrl:
               'https://github.com/shiblu17/RouteMe/releases/latest/download/RouteMe.apk',
             webHash: ota?.webHash || null,
             webBundleSize: ota?.size || null,
             webBundleUrl: ota?.webHash ? `${origin}/ota/bundle.zip?v=${ota.webHash}` : null,
             notes: {
-              bn: 'RouteMe v2.0: AI MCQ স্টাডি কুইজ, ভয়েস টাস্ক যোগ, Android হোমস্ক্রিন উইজেট, ৩০ দিনের হিটম্যাপ, PNG রিপোর্ট কার্ড, হ্যাবিট এডিট/ক্যাটাগরি ও PIN অ্যাপ লক!',
-              en: 'RouteMe v2.0: AI MCQ Study Quiz, Voice Quick Add, Android Home Screen Widget, 30-day Heatmap, PNG Report Card, Habit Edit/Categories & PIN App Lock!',
+              bn: 'RouteMe v2.1: AI Daily Briefing, Voice → Direct Alarm অটো-সেট, নেটিভ রাত ১০টা রিমাইন্ডার এবং Monthly Goals (OKR) ট্র্যাকার!',
+              en: 'RouteMe v2.1: AI Daily Briefing, Voice-to-Alarm auto-set, native 10 PM reflection notification & Monthly Goals (OKR) tracker!',
             },
             updatedAt: ota?.builtAt || '2026-12-27',
           });
@@ -458,6 +458,49 @@ Return ONLY valid JSON array with no markdown fences, matching:
             wantAlarm: Boolean(parsed.wantAlarm),
             provider: 'workers-ai',
           });
+        }
+
+        // POST /api/ai/briefing (smart morning plan & priority tip)
+        if (url.pathname === '/api/ai/briefing' && request.method === 'POST') {
+          const body = await request.json().catch(() => null);
+          const locale = body?.locale === 'en' ? 'en' : 'bn';
+          const pendingTasks = Array.isArray(body?.tasks) ? body.tasks.slice(0, 8).map(String) : [];
+          const focusMin = Number(body?.focusMin || 0);
+          const habitCount = Number(body?.habitCount || 0);
+
+          const fallback =
+            locale === 'en'
+              ? pendingTasks.length > 0
+                ? `Start with "${pendingTasks[0]}" first. You have ${pendingTasks.length} pending task(s) and ${habitCount} habit(s) today — lock in a 25m focus session to build momentum!`
+                : 'Your task list is clear! Set 1–3 Top Priorities and start a 25m focus sprint.'
+              : pendingTasks.length > 0
+                ? `আজকে প্রথমে "${pendingTasks[0]}" দিয়ে শুরু করুন। মোট ${pendingTasks.length}টি বাকি কাজ ও ${habitCount}টি অভ্যাস আছে — ২৫ মিনিটের একটা ফোকাস সেশন দিয়ে শুরু করলে গতি চলে আসবে!`
+                : 'আজকের তালিকা পরিষ্কার! ১–৩টি জরুরি কাজ যোগ করে ২৫ মিনিটের একটা ফোকাস সেশন শুরু করুন।';
+
+          if (!env.AI) {
+            return json({ briefing: fallback, provider: 'fallback' });
+          }
+
+          try {
+            const lang = locale === 'en' ? 'English' : 'Bengali (Bangla)';
+            const aiRes = await env.AI.run('@cf/meta/llama-3.1-8b-instruct-fast', {
+              messages: [
+                {
+                  role: 'system',
+                  content: `You are RouteMe, a concise, motivating daily planner assistant. Write ONLY 2 short crisp sentences in ${lang}. No bullet lists, no greetings.`,
+                },
+                {
+                  role: 'user',
+                  content: `Pending tasks: ${pendingTasks.join('; ') || 'none'}. Habits today: ${habitCount}. Focus done so far: ${focusMin}m.`,
+                },
+              ],
+              max_tokens: 180,
+            });
+            const text = String(aiRes?.response ?? aiRes ?? '').trim();
+            return json({ briefing: text || fallback, provider: text ? 'workers-ai' : 'fallback' });
+          } catch {
+            return json({ briefing: fallback, provider: 'fallback' });
+          }
         }
 
         return json({ error: 'Not found' }, 404);

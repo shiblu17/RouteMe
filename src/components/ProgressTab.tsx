@@ -7,8 +7,12 @@ import {
   Flame,
   Navigation,
   NotebookPen,
+  Plus,
+  Target,
   Timer,
+  Trash2,
 } from 'lucide-react';
+import { useState } from 'react';
 import { pickText } from '../i18n';
 import { getLocalDateKey, getYesterdayDateKey } from '../storage';
 import type {
@@ -17,6 +21,7 @@ import type {
   FocusSession,
   Habit,
   Locale,
+  MonthlyGoal,
   RouteStop,
   StudyMilestone,
   Task,
@@ -33,8 +38,12 @@ interface ProgressTabProps {
   focusSessions: FocusSession[];
   focusDailyGoalMin: number;
   reflections: Record<string, DailyReflection>;
+  monthlyGoals: MonthlyGoal[];
   onChangeFocusGoal: (minutes: number) => void;
   onSaveReflection: (dateKey: string, wentWell: string, tomorrow: string) => void;
+  onAddMonthlyGoal: (title: string, target: number) => void;
+  onStepMonthlyGoal: (id: string, delta: number) => void;
+  onDeleteMonthlyGoal: (id: string) => void;
 }
 
 export function ProgressTab({
@@ -48,9 +57,17 @@ export function ProgressTab({
   focusSessions,
   focusDailyGoalMin,
   reflections,
+  monthlyGoals,
   onChangeFocusGoal,
   onSaveReflection,
+  onAddMonthlyGoal,
+  onStepMonthlyGoal,
+  onDeleteMonthlyGoal,
 }: ProgressTabProps) {
+  const [goalTitle, setGoalTitle] = useState('');
+  const [goalTarget, setGoalTarget] = useState('3');
+  const currentMonthKey = selectedDate.slice(0, 7);
+  const monthGoals = monthlyGoals.filter((g) => g.monthKey === currentMonthKey);
   const todayKey = selectedDate;
   const realTodayKey = getLocalDateKey();
   const yesterdayKey = getYesterdayDateKey();
@@ -409,6 +426,114 @@ export function ProgressTab({
             );
           })}
         </div>
+      </div>
+
+      {/* Monthly Goals / OKR Tracker */}
+      <div className="rm-card space-y-3 rounded-2xl p-4 sm:p-5">
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <Target className="h-4 w-4" style={{ color: 'var(--rm-brand)' }} />
+            <h3 className="font-display text-sm font-bold">
+              {pickText(locale, 'মাসিক লক্ষ্য (Monthly Goals)', 'Monthly Goals (OKR)')}
+            </h3>
+          </div>
+          <span className="font-mono-num text-[11px]" style={{ color: 'var(--rm-muted)' }}>
+            {currentMonthKey}
+          </span>
+        </div>
+
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            const trimmed = goalTitle.trim();
+            const tgt = Math.max(1, Number(goalTarget) || 1);
+            if (!trimmed) return;
+            onAddMonthlyGoal(trimmed, tgt);
+            setGoalTitle('');
+          }}
+          className="flex flex-wrap gap-2"
+        >
+          <input
+            type="text"
+            value={goalTitle}
+            onChange={(e) => setGoalTitle(e.target.value)}
+            placeholder={pickText(locale, 'যেমন: এই মাসে ৩টি বই শেষ করা', 'e.g. Finish 3 books this month')}
+            className="rm-input min-w-[180px] flex-1 rounded-xl px-3 py-1.5 text-xs"
+          />
+          <input
+            type="number"
+            min={1}
+            max={999}
+            value={goalTarget}
+            onChange={(e) => setGoalTarget(e.target.value)}
+            className="rm-input font-mono-num w-16 rounded-xl px-2 py-1.5 text-center text-xs font-bold"
+            aria-label="Goal target"
+          />
+          <button
+            type="submit"
+            disabled={!goalTitle.trim()}
+            className="rm-btn-primary inline-flex items-center gap-1 rounded-xl px-3 py-1.5 text-xs font-semibold disabled:opacity-45"
+          >
+            <Plus className="h-3.5 w-3.5" />
+            {pickText(locale, 'যোগ', 'Add')}
+          </button>
+        </form>
+
+        {monthGoals.length > 0 && (
+          <div className="space-y-2.5">
+            {monthGoals.map((g) => {
+              const pct = Math.min(100, Math.round((g.current / g.target) * 100));
+              return (
+                <div
+                  key={g.id}
+                  className="space-y-1.5 rounded-xl border p-3"
+                  style={{ backgroundColor: 'var(--rm-paper)', borderColor: 'var(--rm-line)' }}
+                >
+                  <div className="flex items-center justify-between gap-2 text-xs">
+                    <span className="font-semibold">{g.title}</span>
+                    <div className="flex shrink-0 items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => onStepMonthlyGoal(g.id, -1)}
+                        className="rm-btn-secondary rounded-md px-2 py-0.5 font-mono-num text-[11px] font-bold"
+                      >
+                        -1
+                      </button>
+                      <span className="font-mono-num min-w-[44px] text-center text-[11px] font-bold">
+                        {g.current}/{g.target}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => onStepMonthlyGoal(g.id, 1)}
+                        className="rm-btn-secondary rounded-md px-2 py-0.5 font-mono-num text-[11px] font-bold"
+                      >
+                        +1
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onDeleteMonthlyGoal(g.id)}
+                        aria-label="Delete goal"
+                        className="ml-1 opacity-55 hover:opacity-100"
+                        style={{ color: 'var(--rm-brand)' }}
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                  <div
+                    className="h-1.5 w-full overflow-hidden rounded-full"
+                    style={{ backgroundColor: 'var(--rm-surface)' }}
+                  >
+                    <div
+                      className="rm-bar-fill h-full rounded-full"
+                      style={{ width: `${pct}%`, backgroundColor: pct >= 100 ? 'var(--rm-pine)' : 'var(--rm-brand)' }}
+                    />
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
       </div>
 
       {/* Daily Reflection / Diary Note */}

@@ -71,6 +71,7 @@ interface RouteMeAlarmNative {
     focusText: string;
     alarmText: string;
   }): Promise<void>;
+  setNightlyReminder(opts: { enabled: boolean; hour: number; minute: number }): Promise<void>;
   setFocusMode(opts: {
     active: boolean;
     enableDnd: boolean;
@@ -229,6 +230,19 @@ export async function updateNativeHomeWidget(
   if (!isNativeAlarmSupported()) return;
   try {
     await NativePlugin.updateHomeWidget({ tasksText, focusText, alarmText });
+  } catch {
+    // Ignore
+  }
+}
+
+export async function setNativeNightlyReminder(
+  enabled: boolean,
+  hour = 22,
+  minute = 0,
+): Promise<void> {
+  if (!isNativeAlarmSupported()) return;
+  try {
+    await NativePlugin.setNightlyReminder({ enabled, hour, minute });
   } catch {
     // Ignore
   }

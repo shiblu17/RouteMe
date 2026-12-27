@@ -130,3 +130,15 @@ export function parseVoiceTaskApi(
     body: JSON.stringify({ transcript, todayKey }),
   });
 }
+
+export function fetchAiBriefingApi(payload: {
+  locale: 'bn' | 'en';
+  tasks: string[];
+  habitCount: number;
+  focusMin: number;
+}): Promise<{ briefing: string; provider: string }> {
+  return apiFetch<{ briefing: string; provider: string }>('/api/ai/briefing', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
