@@ -3,6 +3,8 @@ import type {
   AuthUser,
   ClockFormat,
   DailyReflection,
+  ExamCountdown,
+  Flashcard,
   FocusSession,
   Habit,
   Locale,
@@ -33,6 +35,8 @@ const WAKE_CHECK_KEY = 'routeme_wake_check_v1';
 const APP_PIN_HASH_KEY = 'routeme_app_pin_hash_v1';
 const NIGHTLY_REMINDER_KEY = 'routeme_nightly_reminder_v1';
 const MONTHLY_GOALS_KEY = 'routeme_monthly_goals_v1';
+const FLASHCARDS_KEY = 'routeme_flashcards_v1';
+const EXAMS_KEY = 'routeme_exams_v1';
 
 export function getLocalDateKey(date: Date = new Date()): string {
   const year = date.getFullYear();
@@ -136,6 +140,8 @@ export function clearUserDataStorage(): void {
     localStorage.removeItem(FOCUS_GOAL_KEY);
     localStorage.removeItem(REFLECTIONS_KEY);
     localStorage.removeItem(WAKE_CHECK_KEY);
+    localStorage.removeItem(FLASHCARDS_KEY);
+    localStorage.removeItem(EXAMS_KEY);
   } catch {
     // Ignore storage errors
   }
@@ -349,4 +355,22 @@ export function loadMonthlyGoals(): MonthlyGoal[] {
 
 export function saveMonthlyGoals(goals: MonthlyGoal[]): void {
   safeSave(MONTHLY_GOALS_KEY, goals);
+}
+
+export function loadFlashcards(): Flashcard[] {
+  const data = safeLoad<Flashcard[]>(FLASHCARDS_KEY, []);
+  return Array.isArray(data) ? data : [];
+}
+
+export function saveFlashcards(cards: Flashcard[]): void {
+  safeSave(FLASHCARDS_KEY, cards);
+}
+
+export function loadExams(): ExamCountdown[] {
+  const data = safeLoad<ExamCountdown[]>(EXAMS_KEY, []);
+  return Array.isArray(data) ? data : [];
+}
+
+export function saveExams(exams: ExamCountdown[]): void {
+  safeSave(EXAMS_KEY, exams);
 }

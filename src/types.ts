@@ -113,10 +113,35 @@ export interface FocusSession {
   completedAt: string;
 }
 
+export type MoodLevel = 'high' | 'medium' | 'low';
+
 export interface DailyReflection {
   wentWell: string;
   tomorrow: string;
+  mood?: MoodLevel;
   updatedAt: string;
+}
+
+export interface Flashcard {
+  id: string;
+  subject: string;
+  chapter?: string;
+  front: string;
+  back: string;
+  intervalDays: number; // spaced repetition interval: 1, 3, 7, 14, 30
+  nextReviewDate: string; // YYYY-MM-DD
+  reviewCount: number;
+  createdAt: string;
+}
+
+export interface ExamCountdown {
+  id: string;
+  title: string;
+  subject: string;
+  examDate: string; // YYYY-MM-DD
+  totalChapters: number;
+  completedChapters: number;
+  createdAt: string;
 }
 
 export interface MonthlyGoal {
@@ -153,6 +178,8 @@ export interface SyncData {
   focusDailyGoalMin?: number;
   reflections?: Record<string, DailyReflection>;
   monthlyGoals?: MonthlyGoal[];
+  flashcards?: Flashcard[];
+  exams?: ExamCountdown[];
   theme?: ThemeMode;
   locale?: Locale;
   clockFormat?: ClockFormat;

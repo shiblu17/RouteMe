@@ -12,10 +12,14 @@ import {
 import { useState, type ChangeEvent, type FormEvent } from 'react';
 import { generateStudyQuizApi, type GeneratedMcq } from '../api';
 import { pickText } from '../i18n';
-import type { Locale, StudyMilestone } from '../types';
+import type { ExamCountdown, Flashcard, Locale, StudyMilestone } from '../types';
+import { ExamCountdownCard } from './ExamCountdownCard';
+import { FlashcardsCard } from './FlashcardsCard';
 
 interface StudyTabProps {
   milestones: StudyMilestone[];
+  flashcards: Flashcard[];
+  exams: ExamCountdown[];
   locale: Locale;
   onAddMilestone: (
     input: Omit<StudyMilestone, 'id' | 'proofSubmitted' | 'quizPassed' | 'completed' | 'createdAt'>,
@@ -23,15 +27,36 @@ interface StudyTabProps {
   onMarkProofSubmitted: (id: string) => void;
   onMarkQuizPassed: (id: string) => void;
   onDeleteMilestone: (id: string) => void;
+  onAddFlashcards: (
+    cards: Omit<Flashcard, 'id' | 'intervalDays' | 'nextReviewDate' | 'reviewCount' | 'createdAt'>[],
+  ) => void;
+  onReviewFlashcard: (id: string, remembered: boolean) => void;
+  onDeleteFlashcard: (id: string) => void;
+  onAddExam: (input: {
+    title: string;
+    subject: string;
+    examDate: string;
+    totalChapters: number;
+  }) => void;
+  onStepExamChapter: (id: string, delta: number) => void;
+  onDeleteExam: (id: string) => void;
 }
 
 export function StudyTab({
   milestones,
+  flashcards,
+  exams,
   locale,
   onAddMilestone,
   onMarkProofSubmitted,
   onMarkQuizPassed,
   onDeleteMilestone,
+  onAddFlashcards,
+  onReviewFlashcard,
+  onDeleteFlashcard,
+  onAddExam,
+  onStepExamChapter,
+  onDeleteExam,
 }: StudyTabProps) {
   const [subject, setSubject] = useState('');
   const [chapter, setChapter] = useState('');
@@ -143,6 +168,22 @@ export function StudyTab({
 
   return (
     <div className="space-y-4">
+      <ExamCountdownCard
+        locale={locale}
+        exams={exams}
+        onAddExam={onAddExam}
+        onStepExamChapter={onStepExamChapter}
+        onDeleteExam={onDeleteExam}
+      />
+
+      <FlashcardsCard
+        locale={locale}
+        flashcards={flashcards}
+        onAddFlashcards={onAddFlashcards}
+        onReviewFlashcard={onReviewFlashcard}
+        onDeleteFlashcard={onDeleteFlashcard}
+      />
+
       <form onSubmit={handleSubmit} className="rm-card space-y-3 rounded-2xl p-4 sm:p-5">
         <div className="flex items-center gap-2">
           <BookOpen className="h-4 w-4" style={{ color: 'var(--rm-brand)' }} />

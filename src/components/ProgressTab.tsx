@@ -5,14 +5,17 @@ import {
   CheckSquare,
   Download,
   Flame,
+  Loader2,
   Navigation,
   NotebookPen,
   Plus,
+  Sparkles,
   Target,
   Timer,
   Trash2,
 } from 'lucide-react';
 import { useState } from 'react';
+import { fetchMoodInsightApi } from '../api';
 import { pickText } from '../i18n';
 import { getLocalDateKey, getYesterdayDateKey } from '../storage';
 import { AccountabilityCard } from './AccountabilityCard';
@@ -22,6 +25,7 @@ import type {
   FocusSession,
   Habit,
   Locale,
+  MoodLevel,
   MonthlyGoal,
   RouteStop,
   StudyMilestone,
@@ -42,7 +46,7 @@ interface ProgressTabProps {
   reflections: Record<string, DailyReflection>;
   monthlyGoals: MonthlyGoal[];
   onChangeFocusGoal: (minutes: number) => void;
-  onSaveReflection: (dateKey: string, wentWell: string, tomorrow: string) => void;
+  onSaveReflection: (dateKey: string, wentWell: string, tomorrow: string, mood?: MoodLevel) => void;
   onAddMonthlyGoal: (title: string, target: number) => void;
   onStepMonthlyGoal: (id: string, delta: number) => void;
   onDeleteMonthlyGoal: (id: string) => void;
@@ -69,6 +73,8 @@ export function ProgressTab({
 }: ProgressTabProps) {
   const [goalTitle, setGoalTitle] = useState('');
   const [goalTarget, setGoalTarget] = useState('3');
+  const [moodInsight, setMoodInsight] = useState<string | null>(null);
+  const [moodInsightLoading, setMoodInsightLoading] = useState(false);
   const currentMonthKey = selectedDate.slice(0, 7);
   const monthGoals = monthlyGoals.filter((g) => g.monthKey === currentMonthKey);
   const todayKey = selectedDate;
@@ -194,7 +200,28 @@ export function ProgressTab({
     a.click();
   };
 
-  const todayReflection = reflections[todayKey] ?? { wentWell: '', tomorrow: '', updatedAt: '' };
+  const todayReflection = reflections[todayKey] ?? { wentWell: '', tomorrow: '', mood: undefined, updatedAt: '' };
+
+  const handleLoadMoodInsight = async () => {
+    if (moodInsightLoading) return;
+    setMoodInsightLoading(true);
+    try {
+      const entries = last7Days
+        .map((d) => ({
+          date: d.key,
+          mood: reflections[d.key]?.mood || '',
+          focusMin: d.mins,
+          tasksDone: tasks.filter((t) => (t.dueDate || t.createdAt.slice(0, 10)) === d.key && t.completed).length,
+        }))
+        .filter((e) => e.mood);
+      const res = await fetchMoodInsightApi({ locale, entries });
+      setMoodInsight(res.insight);
+    } catch {
+      setMoodInsight(null);
+    } finally {
+      setMoodInsightLoading(false);
+    }
+  };
 
   const tasksDone = dayTasks.filter((t) => t.completed).length;
   const tasksPct = dayTasks.length === 0 ? 0 : Math.round((tasksDone / dayTasks.length) * 100);
@@ -545,12 +572,105 @@ export function ProgressTab({
           <div className="flex items-center gap-2">
             <NotebookPen className="h-4 w-4" style={{ color: 'var(--rm-ochre)' }} />
             <h3 className="font-display text-sm font-bold">
-              {pickText(locale, 'ডেইলি রিফ্লেকশন / ডায়েরি', 'Daily Reflection')}
+              {pickText(locale, 'ডেইলি রিফ্লেকশন ও এনার্জি', 'Daily Reflection & Energy')}
             </h3>
           </div>
           <span className="font-mono-num text-[11px]" style={{ color: 'var(--rm-muted)' }}>
             {todayKey}
           </span>
+        </div>
+
+        {/* 10-second Mood & Energy Picker + 7-day dots + AI Insight */}
+        <div
+          className="space-y-2.5 rounded-xl border p-3"
+          style={{ backgroundColor: 'var(--rm-paper)', borderColor: 'var(--rm-line)' }}
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="text-[11px] font-semibold" style={{ color: 'var(--rm-muted)' }}>
+              {pickText(locale, 'আজকের এনার্জি / মুড কেমন?', 'How is your energy today?')}
+            </span>
+            <div className="flex items-center gap-1.5">
+              {(
+                [
+                  { id: 'high', bn: 'হাই', en: 'High', color: 'var(--rm-pine)' },
+                  { id: 'medium', bn: 'মিডিয়াম', en: 'Medium', color: 'var(--rm-ochre)' },
+                  { id: 'low', bn: 'লো', en: 'Low', color: 'var(--rm-brand)' },
+                ] as { id: MoodLevel; bn: string; en: string; color: string }[]
+              ).map((m) => {
+                const active = todayReflection.mood === m.id;
+                return (
+                  <button
+                    key={m.id}
+                    type="button"
+                    onClick={() =>
+                      onSaveReflection(todayKey, todayReflection.wentWell, todayReflection.tomorrow, m.id)
+                    }
+                    className="rm-press rounded-lg border px-2.5 py-1 text-[11px] font-bold transition"
+                    style={
+                      active
+                        ? { backgroundColor: m.color, borderColor: m.color, color: '#FFFDF9' }
+                        : { borderColor: 'var(--rm-line)', color: 'var(--rm-muted)' }
+                    }
+                  >
+                    {pickText(locale, m.bn, m.en)}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5">
+              {last7Days.map((d) => {
+                const mood = reflections[d.key]?.mood;
+                const dotColor =
+                  mood === 'high'
+                    ? 'var(--rm-pine)'
+                    : mood === 'medium'
+                      ? 'var(--rm-ochre)'
+                      : mood === 'low'
+                        ? 'var(--rm-brand)'
+                        : 'var(--rm-surface)';
+                return (
+                  <div key={d.key} className="flex flex-col items-center gap-0.5" title={`${d.key}: ${mood || '-'}`}>
+                    <span
+                      className="h-3 w-3 rounded-full border"
+                      style={{
+                        backgroundColor: dotColor,
+                        borderColor: d.today ? 'var(--rm-ink)' : 'var(--rm-line)',
+                      }}
+                    />
+                    <span className="text-[9px]" style={{ color: 'var(--rm-muted)' }}>
+                      {d.label.slice(0, 1)}
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+
+            <button
+              type="button"
+              onClick={handleLoadMoodInsight}
+              disabled={moodInsightLoading}
+              className="rm-btn-secondary rm-press inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-semibold disabled:opacity-60"
+            >
+              {moodInsightLoading ? (
+                <Loader2 className="h-3 w-3 animate-spin" />
+              ) : (
+                <Sparkles className="h-3 w-3" style={{ color: 'var(--rm-ochre)' }} />
+              )}
+              {pickText(locale, 'AI এনার্জি ইনসাইট', 'AI Insight')}
+            </button>
+          </div>
+
+          {moodInsight && (
+            <p
+              className="rounded-lg px-2.5 py-2 text-[11px] leading-relaxed"
+              style={{ backgroundColor: 'var(--rm-ochre-soft)', color: 'var(--rm-ink)' }}
+            >
+              {moodInsight}
+            </p>
+          )}
         </div>
 
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -564,7 +684,9 @@ export function ProgressTab({
             <textarea
               rows={3}
               value={todayReflection.wentWell}
-              onChange={(e) => onSaveReflection(todayKey, e.target.value, todayReflection.tomorrow)}
+              onChange={(e) =>
+                onSaveReflection(todayKey, e.target.value, todayReflection.tomorrow, todayReflection.mood)
+              }
               placeholder={pickText(locale, 'আজকের ভালো অভিজ্ঞতা লিখুন...', 'Write today’s wins...')}
               className="rm-input w-full resize-none rounded-xl p-2.5 text-xs leading-relaxed"
             />
@@ -579,7 +701,9 @@ export function ProgressTab({
             <textarea
               rows={3}
               value={todayReflection.tomorrow}
-              onChange={(e) => onSaveReflection(todayKey, todayReflection.wentWell, e.target.value)}
+              onChange={(e) =>
+                onSaveReflection(todayKey, todayReflection.wentWell, e.target.value, todayReflection.mood)
+              }
               placeholder={pickText(locale, 'আগামীকালের মূল লক্ষ্য...', 'Tomorrow’s main focus...')}
               className="rm-input w-full resize-none rounded-xl p-2.5 text-xs leading-relaxed"
             />

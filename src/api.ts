@@ -298,3 +298,49 @@ export function syncStudyGroupsApi(
 export function leaveStudyGroupApi(token: string, code: string): Promise<{ ok: boolean }> {
   return apiFetch(`/api/groups/${encodeURIComponent(code)}/leave`, { method: 'DELETE' }, token);
 }
+
+export interface GeneratedFlashcard {
+  front: string;
+  back: string;
+}
+
+export function generateFlashcardsApi(payload: {
+  subject: string;
+  chapter: string;
+  notes: string;
+  locale: 'bn' | 'en';
+}): Promise<{ cards: GeneratedFlashcard[]; provider: string }> {
+  return apiFetch('/api/study/generate-flashcards', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export interface RecoverDayResponse {
+  summary: string;
+  keepIds: string[];
+  moveTomorrowIds: string[];
+  provider: string;
+}
+
+export function recoverDayApi(payload: {
+  locale: 'bn' | 'en';
+  currentHour: number;
+  todayKey: string;
+  pendingTasks: { id: string; title: string; priority: string; timeBlock: string }[];
+}): Promise<RecoverDayResponse> {
+  return apiFetch('/api/ai/recover-day', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export function fetchMoodInsightApi(payload: {
+  locale: 'bn' | 'en';
+  entries: { date: string; mood: string; focusMin: number; tasksDone: number }[];
+}): Promise<{ insight: string; provider: string }> {
+  return apiFetch('/api/ai/mood-insight', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}

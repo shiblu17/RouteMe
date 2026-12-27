@@ -38,6 +38,7 @@ import { UpdateBanner } from './components/UpdateBanner';
 import { DateNavBar } from './components/DateNavBar';
 import { DailyBriefingCard } from './components/DailyBriefingCard';
 import { DailyTimelineView } from './components/DailyTimelineView';
+import { RoutineTemplatesCard } from './components/RoutineTemplatesCard';
 import { PublicShareView } from './components/PublicShareView';
 import {
   loginApi,
@@ -76,6 +77,8 @@ import {
   loadAuthToken,
   loadAuthUser,
   loadClockFormat,
+  loadExams,
+  loadFlashcards,
   loadFocusDailyGoal,
   loadFocusSessions,
   loadHabits,
@@ -95,6 +98,8 @@ import {
   saveAuthToken,
   saveAuthUser,
   saveClockFormat,
+  saveExams,
+  saveFlashcards,
   saveFocusDailyGoal,
   saveFocusSessions,
   saveHabits,
@@ -119,10 +124,13 @@ import type {
   Category,
   ClockFormat,
   DailyReflection,
+  ExamCountdown,
+  Flashcard,
   FocusSession,
   Habit,
   HabitCategory,
   Locale,
+  MoodLevel,
   MonthlyGoal,
   RouteStop,
   StudyMilestone,
@@ -186,6 +194,8 @@ export function App() {
   const [pinUnlocked, setPinUnlocked] = useState(() => !loadAppPinHash());
   const [nightlyReminder, setNightlyReminder] = useState<boolean>(loadNightlyReminder);
   const [monthlyGoals, setMonthlyGoals] = useState<MonthlyGoal[]>(loadMonthlyGoals);
+  const [flashcards, setFlashcards] = useState<Flashcard[]>(loadFlashcards);
+  const [exams, setExams] = useState<ExamCountdown[]>(loadExams);
   const nightlyRemindedDateRef = useRef<string>('');
   const [theme, setTheme] = useState<ThemeMode>(loadTheme);
   const [locale, setLocale] = useState<Locale>(loadLocale);
@@ -603,6 +613,8 @@ export function App() {
     document.documentElement.lang = locale;
   }, [locale]);
   useEffect(() => saveClockFormat(clockFormat), [clockFormat]);
+  useEffect(() => saveFlashcards(flashcards), [flashcards]);
+  useEffect(() => saveExams(exams), [exams]);
 
   const applySyncData = useCallback((data: SyncData) => {
     skipNextPushRef.current = true;
@@ -616,6 +628,8 @@ export function App() {
     if (typeof data.focusDailyGoalMin === 'number') setFocusDailyGoalMin(data.focusDailyGoalMin);
     if (data.reflections && typeof data.reflections === 'object') setReflections(data.reflections);
     if (Array.isArray(data.monthlyGoals)) setMonthlyGoals(data.monthlyGoals);
+    if (Array.isArray(data.flashcards)) setFlashcards(data.flashcards);
+    if (Array.isArray(data.exams)) setExams(data.exams);
     if (data.theme === 'dark' || data.theme === 'light') setTheme(data.theme);
     if (data.locale === 'bn' || data.locale === 'en') setLocale(data.locale);
     if (data.clockFormat === '12h' || data.clockFormat === '24h') setClockFormat(data.clockFormat);
@@ -633,6 +647,8 @@ export function App() {
       focusDailyGoalMin,
       reflections,
       monthlyGoals,
+      flashcards,
+      exams,
       theme,
       locale,
       clockFormat,
@@ -648,6 +664,8 @@ export function App() {
       focusDailyGoalMin,
       reflections,
       monthlyGoals,
+      flashcards,
+      exams,
       theme,
       locale,
       clockFormat,
@@ -1214,11 +1232,129 @@ export function App() {
     [locale],
   );
 
-  const handleSaveReflection = (dateKey: string, wentWell: string, tomorrow: string) => {
+  const handleSaveReflection = (
+    dateKey: string,
+    wentWell: string,
+    tomorrow: string,
+    mood?: MoodLevel,
+  ) => {
     setReflections((prev) => ({
       ...prev,
-      [dateKey]: { wentWell, tomorrow, updatedAt: new Date().toISOString() },
+      [dateKey]: {
+        wentWell,
+        tomorrow,
+        mood: mood ?? prev[dateKey]?.mood,
+        updatedAt: new Date().toISOString(),
+      },
     }));
+  };
+
+  const handleAddFlashcards = (
+    cards: Omit<Flashcard, 'id' | 'intervalDays' | 'nextReviewDate' | 'reviewCount' | 'createdAt'>[],
+  ) => {
+    const todayKey = getLocalDateKey();
+    const nowIso = new Date().toISOString();
+    setFlashcards((prev) => [
+      ...cards.map((c) => ({
+        ...c,
+        id: makeId(),
+        intervalDays: 1,
+        nextReviewDate: todayKey,
+        reviewCount: 0,
+        createdAt: nowIso,
+      })),
+      ...prev,
+    ]);
+    showToast(
+      pickText(locale, `${cards.length}টি ফ্ল্যাশকার্ড যোগ হয়েছে`, `${cards.length} flashcard(s) added`),
+    );
+  };
+
+  const handleReviewFlashcard = (id: string, remembered: boolean) => {
+    setFlashcards((prev) =>
+      prev.map((c) => {
+        if (c.id !== id) return c;
+        const nextInterval = remembered
+          ? c.intervalDays < 3
+            ? 3
+            : c.intervalDays < 7
+              ? 7
+              : c.intervalDays < 14
+                ? 14
+                : 30
+          : 1;
+        const nextDate = new Date();
+        nextDate.setDate(nextDate.getDate() + nextInterval);
+        return {
+          ...c,
+          intervalDays: nextInterval,
+          nextReviewDate: getLocalDateKey(nextDate),
+          reviewCount: c.reviewCount + 1,
+        };
+      }),
+    );
+  };
+
+  const handleDeleteFlashcard = (id: string) => {
+    setFlashcards((prev) => prev.filter((c) => c.id !== id));
+  };
+
+  const handleAddExam = (input: {
+    title: string;
+    subject: string;
+    examDate: string;
+    totalChapters: number;
+  }) => {
+    setExams((prev) => [
+      {
+        id: makeId(),
+        title: input.title,
+        subject: input.subject,
+        examDate: input.examDate,
+        totalChapters: input.totalChapters,
+        completedChapters: 0,
+        createdAt: new Date().toISOString(),
+      },
+      ...prev,
+    ]);
+    showToast(pickText(locale, 'এক্সাম কাউন্টডাউন যোগ হয়েছে', 'Exam countdown added'));
+  };
+
+  const handleStepExamChapter = (id: string, delta: number) => {
+    setExams((prev) =>
+      prev.map((ex) =>
+        ex.id === id
+          ? {
+              ...ex,
+              completedChapters: Math.max(
+                0,
+                Math.min(ex.totalChapters, ex.completedChapters + delta),
+              ),
+            }
+          : ex,
+      ),
+    );
+  };
+
+  const handleDeleteExam = (id: string) => {
+    setExams((prev) => prev.filter((ex) => ex.id !== id));
+  };
+
+  const handleRescheduleTasksToTomorrow = (taskIds: string[]) => {
+    const idSet = new Set(taskIds);
+    const tomorrow = new Date();
+    tomorrow.setDate(tomorrow.getDate() + 1);
+    const tomorrowKey = getLocalDateKey(tomorrow);
+    setTasks((prev) =>
+      prev.map((t) => (idSet.has(t.id) ? { ...t, dueDate: tomorrowKey } : t)),
+    );
+    showToast(
+      pickText(
+        locale,
+        `${taskIds.length}টি কাজ আগামীকালে সরানো হয়েছে`,
+        `Moved ${taskIds.length} task(s) to tomorrow`,
+      ),
+    );
   };
 
   const handleAddMonthlyGoal = (title: string, target: number) => {
@@ -1580,6 +1716,14 @@ export function App() {
                   .reduce((sum, s) => sum + s.minutes, 0)}
               />
 
+              <RoutineTemplatesCard
+                locale={locale}
+                selectedDate={selectedDate}
+                pendingTasks={tasksForSelectedDate.filter((t) => !t.completed)}
+                onApplyActions={handleExecuteAiActions}
+                onRescheduleTasksToTomorrow={handleRescheduleTasksToTomorrow}
+              />
+
               <QuickAddForm
                 locale={locale}
                 onAddTask={handleAddTask}
@@ -1818,11 +1962,19 @@ export function App() {
           {activeTab === 'study' && (
             <StudyTab
               milestones={milestones}
+              flashcards={flashcards}
+              exams={exams}
               locale={locale}
               onAddMilestone={handleAddMilestone}
               onMarkProofSubmitted={handleMarkProof}
               onMarkQuizPassed={handleMarkQuiz}
               onDeleteMilestone={handleDeleteMilestone}
+              onAddFlashcards={handleAddFlashcards}
+              onReviewFlashcard={handleReviewFlashcard}
+              onDeleteFlashcard={handleDeleteFlashcard}
+              onAddExam={handleAddExam}
+              onStepExamChapter={handleStepExamChapter}
+              onDeleteExam={handleDeleteExam}
             />
           )}
 

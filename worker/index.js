@@ -1255,6 +1255,264 @@ Rules:
           return json({ groups });
         }
 
+        // POST /api/study/generate-flashcards (AI Q&A flashcards for spaced repetition)
+        if (url.pathname === '/api/study/generate-flashcards' && request.method === 'POST') {
+          const body = await request.json().catch(() => null);
+          const subject = String(body?.subject ?? '').trim();
+          const chapter = String(body?.chapter ?? '').trim();
+          const notes = String(body?.notes ?? '').trim();
+          const locale = body?.locale === 'en' ? 'en' : 'bn';
+          if (!subject && !chapter) {
+            return json({ error: 'Subject or chapter is required.' }, 400);
+          }
+
+          const langName = locale === 'en' ? 'English' : 'Bengali (Bangla)';
+          const prompt = `Create exactly 5 concise active-recall Q&A flashcards in ${langName}:
+Subject: ${subject}
+Chapter/Topic: ${chapter}
+Key terms/notes: ${notes || chapter}
+
+Return ONLY valid JSON:
+{"cards":[{"front":"short clear question","back":"short crisp answer (1-2 sentences)"}]}`;
+
+          let cards = null;
+          let provider = 'fallback';
+
+          try {
+            if (env.GEMINI_API_KEY) {
+              const gRes = await fetch(
+                `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent?key=${env.GEMINI_API_KEY}`,
+                {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json' },
+                  signal: AbortSignal.timeout(8000),
+                  body: JSON.stringify({
+                    contents: [{ parts: [{ text: prompt }] }],
+                    generationConfig: {
+                      responseMimeType: 'application/json',
+                      temperature: 0.35,
+                      thinkingConfig: { thinkingBudget: 0 },
+                    },
+                  }),
+                },
+              );
+              if (gRes.ok) {
+                const gData = await gRes.json();
+                const parsed = extractJsonValue(
+                  gData?.candidates?.[0]?.content?.parts?.[0]?.text || '',
+                );
+                const arr = Array.isArray(parsed?.cards) ? parsed.cards : Array.isArray(parsed) ? parsed : null;
+                if (arr && arr.length > 0) {
+                  cards = arr.slice(0, 6);
+                  provider = 'gemini';
+                }
+              }
+            }
+          } catch {
+            // Fall through to Workers AI
+          }
+
+          if (!cards && env.AI) {
+            try {
+              const aiRes = await env.AI.run('@cf/meta/llama-3.1-8b-instruct-fast', {
+                messages: [
+                  {
+                    role: 'system',
+                    content:
+                      'Output ONLY valid JSON object {"cards":[{"front":"...","back":"..."}]} with 5 active-recall flashcards.',
+                  },
+                  { role: 'user', content: prompt },
+                ],
+                response_format: { type: 'json_object' },
+                max_tokens: 900,
+              });
+              const parsed = extractJsonValue(aiRes?.response ?? aiRes);
+              const arr = Array.isArray(parsed?.cards) ? parsed.cards : Array.isArray(parsed) ? parsed : null;
+              if (arr && arr.length > 0) {
+                cards = arr.slice(0, 6);
+                provider = 'workers-ai';
+              }
+            } catch {
+              // Fall through
+            }
+          }
+
+          const sanitized = (cards || [])
+            .map((c) => {
+              const front = String(c?.front ?? '').trim();
+              const back = String(c?.back ?? '').trim();
+              if (!front || !back) return null;
+              return { front, back };
+            })
+            .filter(Boolean);
+
+          if (sanitized.length === 0) {
+            const kwList = (notes || chapter || subject)
+              .split(',')
+              .map((s) => s.trim())
+              .filter(Boolean)
+              .slice(0, 3);
+            const fallbackCards =
+              kwList.length > 0
+                ? kwList.map((kw) => ({
+                    front:
+                      locale === 'en'
+                        ? `Define or explain "${kw}" in ${chapter || subject}.`
+                        : `${chapter || subject} অধ্যায়ে "${kw}" কী? সংক্ষেপে ব্যাখ্যা করো।`,
+                    back:
+                      locale === 'en'
+                        ? `Review your notes on ${kw} and recite one real example.`
+                        : `তোমার নোট থেকে "${kw}"-এর মূল সংজ্ঞা ও ১টি উদাহরণ মনে করে বলো।`,
+                  }))
+                : [
+                    {
+                      front:
+                        locale === 'en'
+                          ? `What is the main takeaway of ${chapter || subject}?`
+                          : `${chapter || subject}-এর সবচেয়ে গুরুত্বপূর্ণ ধারণা কী?`,
+                      back:
+                        locale === 'en'
+                          ? `Write down 3 key points from memory without looking at the book.`
+                          : `বই না দেখে মূল ৩টি পয়েন্ট খাতায় লিখে ফেলো।`,
+                    },
+                  ];
+            return json({ cards: fallbackCards, provider: 'local-fallback' });
+          }
+
+          return json({ cards: sanitized, provider });
+        }
+
+        // POST /api/ai/recover-day (Missed-routine "Save My Day" auto-recovery planner)
+        if (url.pathname === '/api/ai/recover-day' && request.method === 'POST') {
+          const body = await request.json().catch(() => null);
+          const locale = body?.locale === 'en' ? 'en' : 'bn';
+          const currentHour = Math.max(0, Math.min(23, Number(body?.currentHour ?? new Date().getHours())));
+          const pendingTasks = Array.isArray(body?.pendingTasks) ? body.pendingTasks.slice(0, 20) : [];
+
+          if (pendingTasks.length === 0) {
+            return json({
+              summary:
+                locale === 'en'
+                  ? 'All caught up! Nothing pending to reschedule.'
+                  : 'দারুণ! আজকের কোনো কাজ বাকি নেই, রিশিডিউল করার দরকার নেই।',
+              keepIds: [],
+              moveTomorrowIds: [],
+              provider: 'rule',
+            });
+          }
+
+          // Rule baseline: keep high priority (up to 3) + 1 medium if early enough; push rest to tomorrow
+          const maxKeep = currentHour >= 20 ? 1 : currentHour >= 16 ? 2 : 3;
+          const sorted = [...pendingTasks].sort((a, b) => {
+            const w = { high: 0, medium: 1, low: 2 };
+            return (w[a?.priority] ?? 1) - (w[b?.priority] ?? 1);
+          });
+          const ruleKeep = sorted.slice(0, maxKeep).map((t) => String(t.id));
+          const ruleMove = sorted.slice(maxKeep).map((t) => String(t.id));
+
+          const ruleSummary =
+            locale === 'en'
+              ? `It's ${currentHour}:00. Focus on your top ${ruleKeep.length} priority task(s) today and move ${ruleMove.length} lighter task(s) to tomorrow to stay stress-free.`
+              : `এখন রাত/দিন ${currentHour}:০০। চাপ কমাতে আজকের সবচেয়ে জরুরি ${ruleKeep.length}টি কাজ রাখুন এবং বাকি ${ruleMove.length}টি কাজ আগামীকালে সরিয়ে নিন।`;
+
+          if (env.AI && pendingTasks.length > 1) {
+            try {
+              const lang = locale === 'en' ? 'English' : 'Bengali (Bangla)';
+              const aiRes = await env.AI.run('@cf/meta/llama-3.1-8b-instruct-fast', {
+                messages: [
+                  {
+                    role: 'system',
+                    content: `You are a calm productivity recovery coach. Given current hour (${currentHour}:00) and pending tasks, keep at most ${maxKeep} essential tasks for today and move the rest to tomorrow. Reply ONLY JSON: {"summary":"1-2 motivating sentences in ${lang}","keepIds":["..."],"moveTomorrowIds":["..."]}.`,
+                  },
+                  {
+                    role: 'user',
+                    content: JSON.stringify(pendingTasks.map((t) => ({ id: t.id, title: t.title, priority: t.priority, timeBlock: t.timeBlock }))),
+                  },
+                ],
+                response_format: { type: 'json_object' },
+                max_tokens: 400,
+              });
+              const parsed = extractJsonValue(aiRes?.response ?? aiRes);
+              const validIds = new Set(pendingTasks.map((t) => String(t.id)));
+              if (
+                parsed &&
+                typeof parsed.summary === 'string' &&
+                Array.isArray(parsed.keepIds) &&
+                Array.isArray(parsed.moveTomorrowIds)
+              ) {
+                const keepIds = parsed.keepIds.map(String).filter((id) => validIds.has(id));
+                const moveIds = parsed.moveTomorrowIds
+                  .map(String)
+                  .filter((id) => validIds.has(id) && !keepIds.includes(id));
+                if (keepIds.length > 0 || moveIds.length > 0) {
+                  return json({
+                    summary: parsed.summary,
+                    keepIds,
+                    moveTomorrowIds: moveIds,
+                    provider: 'workers-ai',
+                  });
+                }
+              }
+            } catch {
+              // Fall through to deterministic rule plan
+            }
+          }
+
+          return json({
+            summary: ruleSummary,
+            keepIds: ruleKeep,
+            moveTomorrowIds: ruleMove,
+            provider: 'rule',
+          });
+        }
+
+        // POST /api/ai/mood-insight (Weekly mood & energy correlation insight)
+        if (url.pathname === '/api/ai/mood-insight' && request.method === 'POST') {
+          const body = await request.json().catch(() => null);
+          const locale = body?.locale === 'en' ? 'en' : 'bn';
+          const entries = Array.isArray(body?.entries) ? body.entries.slice(0, 14) : [];
+          if (entries.length === 0) {
+            return json({
+              insight:
+                locale === 'en'
+                  ? 'Log your energy level for a few days to unlock personalized AI insights!'
+                  : 'কয়েক দিন এনার্জি/মুড লগ করলে AI আপনার সবচেয়ে প্রোডাক্টিভ দিন ও প্যাটার্ন বিশ্লেষণ করে জানাবে!',
+              provider: 'fallback',
+            });
+          }
+
+          const highDays = entries.filter((e) => e?.mood === 'high');
+          const lowDays = entries.filter((e) => e?.mood === 'low');
+          const avg = (arr) =>
+            arr.length === 0 ? 0 : Math.round(arr.reduce((s, e) => s + Number(e?.focusMin || 0), 0) / arr.length);
+          const fallback =
+            locale === 'en'
+              ? `On high-energy days you averaged ${avg(highDays)}m focus vs ${avg(lowDays)}m on low-energy days. Schedule hard study tasks on your high-energy mornings!`
+              : `হাই-এনার্জি দিনে আপনার গড় ফোকাস ${avg(highDays)} মিনিট, আর লো-এনার্জি দিনে ${avg(lowDays)} মিনিট। কঠিন কাজগুলো হাই-এনার্জি সময়ে রাখলে আউটপুট অনেক বাড়বে!`;
+
+          if (env.AI && entries.length >= 2) {
+            try {
+              const lang = locale === 'en' ? 'English' : 'Bengali (Bangla)';
+              const aiRes = await env.AI.run('@cf/meta/llama-3.1-8b-instruct-fast', {
+                messages: [
+                  {
+                    role: 'system',
+                    content: `Analyze the user's mood/energy, focus minutes, and tasks done. Write ONLY 2 concise, encouraging sentences in ${lang} with one practical recommendation.`,
+                  },
+                  { role: 'user', content: JSON.stringify(entries) },
+                ],
+                max_tokens: 200,
+              });
+              const text = String(aiRes?.response ?? aiRes ?? '').trim();
+              if (text) return json({ insight: text, provider: 'workers-ai' });
+            } catch {
+              // Fall through
+            }
+          }
+
+          return json({ insight: fallback, provider: 'rule' });
+        }
+
         // DELETE /api/groups/:code/leave
         if (
           url.pathname.startsWith('/api/groups/') &&
