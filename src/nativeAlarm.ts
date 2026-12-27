@@ -72,6 +72,8 @@ interface RouteMeAlarmNative {
     alarmText: string;
   }): Promise<void>;
   setNightlyReminder(opts: { enabled: boolean; hour: number; minute: number }): Promise<void>;
+  requestMicPermission(): Promise<{ granted: boolean }>;
+  openAppSettings(): Promise<void>;
   setFocusMode(opts: {
     active: boolean;
     enableDnd: boolean;
@@ -243,6 +245,25 @@ export async function setNativeNightlyReminder(
   if (!isNativeAlarmSupported()) return;
   try {
     await NativePlugin.setNightlyReminder({ enabled, hour, minute });
+  } catch {
+    // Ignore
+  }
+}
+
+export async function requestNativeMicPermission(): Promise<boolean> {
+  if (!isNativeAlarmSupported()) return true;
+  try {
+    const res = await NativePlugin.requestMicPermission();
+    return Boolean(res?.granted);
+  } catch {
+    return false;
+  }
+}
+
+export async function openNativeAppSettings(): Promise<void> {
+  if (!isNativeAlarmSupported()) return;
+  try {
+    await NativePlugin.openAppSettings();
   } catch {
     // Ignore
   }

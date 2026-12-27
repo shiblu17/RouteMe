@@ -53,6 +53,99 @@ function timingSafeEqual(a, b) {
   return diff === 0;
 }
 
+function extractJsonValue(raw) {
+  if (raw && typeof raw === 'object') return raw;
+  const text = String(raw ?? '')
+    .replace(/```json/gi, '')
+    .replace(/```/g, '')
+    .trim();
+  if (!text) return null;
+  try {
+    return JSON.parse(text);
+  } catch {
+    // Try extracting outermost object or array
+  }
+  const objStart = text.indexOf('{');
+  const objEnd = text.lastIndexOf('}');
+  if (objStart !== -1 && objEnd > objStart) {
+    try {
+      return JSON.parse(text.slice(objStart, objEnd + 1));
+    } catch {
+      // Ignore
+    }
+  }
+  const arrStart = text.indexOf('[');
+  const arrEnd = text.lastIndexOf(']');
+  if (arrStart !== -1 && arrEnd > arrStart) {
+    try {
+      return JSON.parse(text.slice(arrStart, arrEnd + 1));
+    } catch {
+      // Ignore
+    }
+  }
+  return null;
+}
+
+function bnToAsciiDigits(str) {
+  const map = { '০': '0', '১': '1', '২': '2', '৩': '3', '৪': '4', '৫': '5', '৬': '6', '৭': '7', '৮': '8', '৯': '9' };
+  return String(str).replace(/[০-৯]/g, (ch) => map[ch] ?? ch);
+}
+
+function ruleParseVoice(transcript) {
+  const raw = bnToAsciiDigits(transcript).trim();
+  const lower = raw.toLowerCase();
+
+  const wantAlarm = /\b(alarm|wake|remind)\b/.test(lower) || /অ্যালার্ম|এলার্ম|ডাক|জাগা/.test(raw);
+  const dayOffset = /\b(tomorrow|tmr)\b/.test(lower) || /কাল|আগামীকাল/.test(raw) ? 1 : 0;
+
+  let timeBlock = 'morning';
+  if (/afternoon|দুপুর|বিকেল/.test(lower)) timeBlock = 'afternoon';
+  else if (/evening|সন্ধ্যা/.test(lower)) timeBlock = 'evening';
+  else if (/night|tonight|রাত/.test(lower)) timeBlock = 'night';
+
+  let category = 'personal';
+  if (/study|class|exam|math|physics|homework|পড়া|ক্লাস|পরীক্ষা|অঙ্ক|হোমওয়ার্ক|অফিস|কাজ|work|office|meeting/.test(lower)) {
+    category = 'work';
+  } else if (/buy|shop|market|grocery|বাজার|কেনা|দোকান/.test(lower)) {
+    category = 'shopping';
+  } else if (/walk|run|gym|medicine|doctor|health|হাঁটা|ব্যায়াম|ওষুধ|ডাক্তার/.test(lower)) {
+    category = 'health';
+  } else if (/bank|outside|visit|travel|ব্যাংক|বাইরে|যাওয়া/.test(lower)) {
+    category = 'outside';
+  }
+
+  let time = '';
+  // Match e.g. 6am, 6:30 pm, 18:00, 6টা, ৬:৩০
+  const m1 = lower.match(/\b(\d{1,2})(?::(\d{2}))?\s*(am|pm)\b/);
+  const m2 = lower.match(/\b(\d{1,2}):(\d{2})\b/);
+  const m3 = raw.match(/(\d{1,2})\s*(?:টা|টায়|টায়)/);
+  if (m1) {
+    let h = parseInt(m1[1], 10);
+    const min = m1[2] ? parseInt(m1[2], 10) : 0;
+    if (m1[3] === 'pm' && h < 12) h += 12;
+    if (m1[3] === 'am' && h === 12) h = 0;
+    if (h >= 0 && h <= 23 && min >= 0 && min <= 59) {
+      time = `${String(h).padStart(2, '0')}:${String(min).padStart(2, '0')}`;
+    }
+  } else if (m2) {
+    const h = parseInt(m2[1], 10);
+    const min = parseInt(m2[2], 10);
+    if (h >= 0 && h <= 23 && min >= 0 && min <= 59) {
+      time = `${String(h).padStart(2, '0')}:${String(min).padStart(2, '0')}`;
+    }
+  } else if (m3) {
+    let h = parseInt(m3[1], 10);
+    if ((timeBlock === 'afternoon' || timeBlock === 'evening' || timeBlock === 'night') && h < 12) {
+      h += 12;
+    }
+    if (h >= 0 && h <= 23) {
+      time = `${String(h).padStart(2, '0')}:00`;
+    }
+  }
+
+  return { title: raw, time, timeBlock, category, dayOffset, wantAlarm };
+}
+
 function generateToken() {
   const bytes = new Uint8Array(32);
   crypto.getRandomValues(bytes);
@@ -165,16 +258,16 @@ export default {
 
           const origin = url.origin;
           return json({
-            versionCode: 11,
-            versionName: '2.1',
+            versionCode: 12,
+            versionName: '2.2',
             downloadUrl:
               'https://github.com/shiblu17/RouteMe/releases/latest/download/RouteMe.apk',
             webHash: ota?.webHash || null,
             webBundleSize: ota?.size || null,
             webBundleUrl: ota?.webHash ? `${origin}/ota/bundle.zip?v=${ota.webHash}` : null,
             notes: {
-              bn: 'RouteMe v2.1: AI Daily Briefing, Voice → Direct Alarm অটো-সেট, নেটিভ রাত ১০টা রিমাইন্ডার এবং Monthly Goals (OKR) ট্র্যাকার!',
-              en: 'RouteMe v2.1: AI Daily Briefing, Voice-to-Alarm auto-set, native 10 PM reflection notification & Monthly Goals (OKR) tracker!',
+              bn: 'v2.2: AI কুইজ ও ভয়েস পার্সার ফিক্স + Android মাইক্রোফোন পারমিশন (অ্যালাউ না থাকলে সরাসরি ফোনের সেটিংসে নিয়ে যাবে)।',
+              en: 'v2.2: Fixed AI Quiz & Voice JSON parsing + Android Microphone permission with auto-redirect to App Settings.',
             },
             updatedAt: ota?.builtAt || '2026-12-27',
           });
@@ -356,8 +449,8 @@ Subject: ${subject}
 Chapter/Topic: ${chapter}
 Key terms/notes: ${notes || chapter}
 
-Return ONLY valid JSON array with no markdown fences, matching:
-[{"question":"...","options":["A","B","C","D"],"answerIndex":0,"explanation":"short 1-line reason"}]`;
+Return ONLY valid JSON object:
+{"questions":[{"question":"...","options":["A","B","C","D"],"answerIndex":0,"explanation":"short 1-line reason"}]}`;
 
           let questions = null;
           let provider = 'fallback';
@@ -378,9 +471,10 @@ Return ONLY valid JSON array with no markdown fences, matching:
               if (gRes.ok) {
                 const gData = await gRes.json();
                 const rawText = gData?.candidates?.[0]?.content?.parts?.[0]?.text || '';
-                const parsed = JSON.parse(rawText);
-                if (Array.isArray(parsed) && parsed.length >= 3) {
-                  questions = parsed.slice(0, 5);
+                const parsed = extractJsonValue(rawText);
+                const arr = Array.isArray(parsed) ? parsed : parsed?.questions;
+                if (Array.isArray(arr) && arr.length >= 2) {
+                  questions = arr.slice(0, 5);
                   provider = 'gemini';
                 }
               }
@@ -396,21 +490,19 @@ Return ONLY valid JSON array with no markdown fences, matching:
                   {
                     role: 'system',
                     content:
-                      'You are a strict JSON quiz generator. Output ONLY a raw JSON array of 5 MCQ objects. No prose, no markdown.',
+                      'You are a strict JSON quiz generator. Output ONLY valid JSON object with key "questions" containing 5 MCQ items.',
                   },
                   { role: 'user', content: prompt },
                 ],
-                max_tokens: 1200,
+                response_format: { type: 'json_object' },
+                max_tokens: 1400,
               });
-              const text = String(aiRes?.response ?? aiRes ?? '').trim();
-              const start = text.indexOf('[');
-              const end = text.lastIndexOf(']');
-              if (start !== -1 && end > start) {
-                const parsed = JSON.parse(text.slice(start, end + 1));
-                if (Array.isArray(parsed) && parsed.length >= 3) {
-                  questions = parsed.slice(0, 5);
-                  provider = 'workers-ai';
-                }
+              const payload = aiRes?.response ?? aiRes;
+              const parsed = extractJsonValue(payload);
+              const arr = Array.isArray(parsed) ? parsed : parsed?.questions;
+              if (Array.isArray(arr) && arr.length >= 2) {
+                questions = arr.slice(0, 5);
+                provider = 'workers-ai';
               }
             } catch {
               // Fall through cleanly
@@ -451,6 +543,7 @@ Return ONLY valid JSON array with no markdown fences, matching:
             return json({ error: 'Transcript is required.' }, 400);
           }
 
+          const rule = ruleParseVoice(transcript);
           let parsed = null;
           if (env.AI) {
             try {
@@ -459,47 +552,39 @@ Return ONLY valid JSON array with no markdown fences, matching:
                   {
                     role: 'system',
                     content:
-                      'Extract structured task JSON from Bangla or English speech. Return ONLY raw JSON object: {"title":"string","time":"HH:MM or empty","timeBlock":"morning|afternoon|evening|night","category":"personal|work|shopping|health|outside","dayOffset":0 or 1,"wantAlarm":boolean}.',
+                      'Extract structured task JSON from Bangla or English speech. Return ONLY a JSON object: {"title":"string","time":"HH:MM or empty","timeBlock":"morning|afternoon|evening|night","category":"personal|work|shopping|health|outside","dayOffset":0,"wantAlarm":true}.',
                   },
                   { role: 'user', content: `Today is ${todayKey}. Speech: "${transcript}"` },
                 ],
-                max_tokens: 200,
+                response_format: { type: 'json_object' },
+                max_tokens: 240,
               });
-              const text = String(aiRes?.response ?? aiRes ?? '').trim();
-              const start = text.indexOf('{');
-              const end = text.lastIndexOf('}');
-              if (start !== -1 && end > start) {
-                parsed = JSON.parse(text.slice(start, end + 1));
-              }
+              parsed = extractJsonValue(aiRes?.response ?? aiRes);
             } catch {
               parsed = null;
             }
           }
 
-          if (!parsed || typeof parsed.title !== 'string') {
-            return json({
-              title: transcript,
-              time: '',
-              timeBlock: 'morning',
-              category: 'personal',
-              dayOffset: 0,
-              wantAlarm: false,
-              provider: 'fallback',
-            });
-          }
+          const finalTime =
+            parsed && typeof parsed.time === 'string' && /^\d{2}:\d{2}$/.test(parsed.time)
+              ? parsed.time
+              : rule.time;
+          const finalWantAlarm = Boolean(parsed?.wantAlarm) || rule.wantAlarm;
+          const finalDayOffset =
+            Number(parsed?.dayOffset) === 1 || rule.dayOffset === 1 ? 1 : 0;
 
           return json({
-            title: String(parsed.title || transcript).trim(),
-            time: typeof parsed.time === 'string' && /^\d{2}:\d{2}$/.test(parsed.time) ? parsed.time : '',
-            timeBlock: ['morning', 'afternoon', 'evening', 'night'].includes(parsed.timeBlock)
+            title: String(parsed?.title || rule.title || transcript).trim(),
+            time: finalTime,
+            timeBlock: ['morning', 'afternoon', 'evening', 'night'].includes(parsed?.timeBlock)
               ? parsed.timeBlock
-              : 'morning',
-            category: ['personal', 'work', 'shopping', 'health', 'outside'].includes(parsed.category)
+              : rule.timeBlock,
+            category: ['personal', 'work', 'shopping', 'health', 'outside'].includes(parsed?.category)
               ? parsed.category
-              : 'personal',
-            dayOffset: Number(parsed.dayOffset) === 1 ? 1 : 0,
-            wantAlarm: Boolean(parsed.wantAlarm),
-            provider: 'workers-ai',
+              : rule.category,
+            dayOffset: finalDayOffset,
+            wantAlarm: finalWantAlarm,
+            provider: parsed && typeof parsed.title === 'string' ? 'workers-ai' : 'rule-parser',
           });
         }
 

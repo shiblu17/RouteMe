@@ -3,6 +3,11 @@ import { useState, type FormEvent } from 'react';
 import { parseVoiceTaskApi } from '../api';
 import { CATEGORIES, PRIORITIES, TIME_BLOCKS } from '../constants';
 import { CATEGORY_LABELS, PRIORITY_LABELS, TIME_BLOCK_LABELS, pickText } from '../i18n';
+import {
+  isNativeAlarmSupported,
+  openNativeAppSettings,
+  requestNativeMicPermission,
+} from '../nativeAlarm';
 import { getLocalDateKey } from '../storage';
 import type { Category, Locale, Priority, Task, TaskRecurrence, TimeBlock } from '../types';
 
@@ -13,7 +18,7 @@ interface SpeechRecognitionInstance {
   start: () => void;
   stop: () => void;
   onresult: ((event: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void) | null;
-  onerror: (() => void) | null;
+  onerror: ((event?: { error?: string }) => void) | null;
   onend: (() => void) | null;
 }
 
@@ -37,14 +42,21 @@ export function QuickAddForm({ locale, onAddTask, onVoiceAlarm, topPriorityCount
   const [listening, setListening] = useState(false);
   const [parsingVoice, setParsingVoice] = useState(false);
 
-  const handleVoiceInput = () => {
+  const handleVoiceInput = async () => {
+    if (isNativeAlarmSupported()) {
+      const granted = await requestNativeMicPermission();
+      if (!granted) {
+        return; // Native plugin already opened App Permissions settings
+      }
+    }
+
     const win = window as unknown as {
       SpeechRecognition?: new () => SpeechRecognitionInstance;
       webkitSpeechRecognition?: new () => SpeechRecognitionInstance;
     };
     const SR = win.SpeechRecognition || win.webkitSpeechRecognition;
     if (!SR) {
-      setTitle(pickText(locale, 'এই ব্রাউজারে ভয়েস সাপোর্ট নেই', 'Voice input not supported here'));
+      setTitle(pickText(locale, 'এই ডিভাইসে ভয়েস সাপোর্ট নেই', 'Voice input not supported here'));
       return;
     }
     const rec = new SR();
@@ -77,9 +89,22 @@ export function QuickAddForm({ locale, onAddTask, onVoiceAlarm, topPriorityCount
         setParsingVoice(false);
       }
     };
-    rec.onerror = () => setListening(false);
+    rec.onerror = (ev) => {
+      setListening(false);
+      if (
+        isNativeAlarmSupported() &&
+        (ev?.error === 'not-allowed' || ev?.error === 'service-not-allowed')
+      ) {
+        openNativeAppSettings();
+      }
+    };
     rec.onend = () => setListening(false);
-    rec.start();
+    try {
+      rec.start();
+    } catch {
+      setListening(false);
+      if (isNativeAlarmSupported()) openNativeAppSettings();
+    }
   };
 
   const handleSubmit = (e: FormEvent) => {
