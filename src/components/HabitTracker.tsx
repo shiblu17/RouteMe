@@ -1,27 +1,39 @@
 import { Check, Flame, Plus, Repeat, Trash2 } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 import { pickText } from '../i18n';
-import { getLocalDateKey, getYesterdayDateKey } from '../storage';
+import { getLocalDateKey } from '../storage';
 import type { Habit, Locale } from '../types';
 
 interface HabitTrackerProps {
   habits: Habit[];
+  selectedDate: string; // YYYY-MM-DD
   locale: Locale;
   onAddHabit: (title: string) => void;
-  onToggleHabitToday: (id: string) => void;
+  onToggleHabitDate: (id: string, dateKey: string) => void;
   onDeleteHabit: (id: string) => void;
+}
+
+function parseDateKey(dateKey: string): Date {
+  const [y, m, d] = dateKey.split('-').map(Number);
+  return new Date(y, (m || 1) - 1, d || 1);
+}
+
+function getHabitDatesSet(habit: Habit): Set<string> {
+  if (habit.completedDates && habit.completedDates.length > 0) {
+    return new Set(habit.completedDates);
+  }
+  return new Set(habit.lastCompletedDate ? [habit.lastCompletedDate] : []);
 }
 
 export function HabitTracker({
   habits,
+  selectedDate,
   locale,
   onAddHabit,
-  onToggleHabitToday,
+  onToggleHabitDate,
   onDeleteHabit,
 }: HabitTrackerProps) {
   const [title, setTitle] = useState('');
-  const [todayKey] = useState(() => getLocalDateKey());
-  const [yesterdayKey] = useState(() => getYesterdayDateKey());
 
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
@@ -31,18 +43,51 @@ export function HabitTracker({
     setTitle('');
   };
 
-  const completedToday = habits.filter((h) => h.lastCompletedDate === todayKey).length;
-  const maxActiveStreak = habits.reduce((max, h) => {
-    const active =
-      h.lastCompletedDate === todayKey || h.lastCompletedDate === yesterdayKey ? h.streak : 0;
-    return Math.max(max, active);
-  }, 0);
+  const completedOnSelected = habits.filter((h) => getHabitDatesSet(h).has(selectedDate)).length;
 
-  const dayLabels =
-    locale === 'en'
-      ? ['M', 'T', 'W', 'T', 'F', 'S', 'S']
-      : ['সো', 'ম', 'বু', 'বৃ', 'শু', 'শ', 'র'];
-  const todayIdx = (new Date().getDay() + 6) % 7; // Mon=0 .. Sun=6
+  // Build real Mon–Sun week strip containing selectedDate (zero impure Date calls)
+  const anchor = parseDateKey(selectedDate);
+  const mondayOffset = (anchor.getDay() + 6) % 7; // Mon=0 .. Sun=6
+  const monday = new Date(anchor);
+  monday.setDate(anchor.getDate() - mondayOffset);
+
+  const weekDays = Array.from({ length: 7 }, (_, idx) => {
+    const dt = new Date(monday);
+    dt.setDate(monday.getDate() + idx);
+    const key = getLocalDateKey(dt);
+    const label =
+      locale === 'en'
+        ? ['M', 'T', 'W', 'T', 'F', 'S', 'S'][idx]
+        : ['সো', 'ম', 'বু', 'বৃ', 'শু', 'শ', 'র'][idx];
+    const doneCount = habits.filter((h) => getHabitDatesSet(h).has(key)).length;
+    const allDone = habits.length > 0 && doneCount === habits.length;
+    return {
+      key,
+      label,
+      isSelected: key === selectedDate,
+      doneCount,
+      allDone,
+    };
+  });
+
+  // Compute exact consecutive streak ending at selectedDate (or previous day)
+  const getStreakForHabit = (habit: Habit): number => {
+    const set = getHabitDatesSet(habit);
+    if (set.size === 0) return 0;
+
+    const cursor = parseDateKey(selectedDate);
+    if (!set.has(getLocalDateKey(cursor))) {
+      cursor.setDate(cursor.getDate() - 1);
+      if (!set.has(getLocalDateKey(cursor))) return 0;
+    }
+
+    let count = 0;
+    while (set.has(getLocalDateKey(cursor))) {
+      count += 1;
+      cursor.setDate(cursor.getDate() - 1);
+    }
+    return count;
+  };
 
   return (
     <div className="space-y-4">
@@ -62,11 +107,11 @@ export function HabitTracker({
               color: 'var(--rm-pine)',
             }}
           >
-            {completedToday}/{habits.length} {pickText(locale, 'আজ সম্পন্ন', 'done today')}
+            {completedOnSelected}/{habits.length} {pickText(locale, 'সম্পন্ন', 'done')}
           </span>
         </div>
 
-        {/* 7-day weekly consistency dot strip */}
+        {/* Real 7-day weekly consistency strip backed by completedDates[] */}
         <div
           className="mb-3.5 grid grid-cols-7 gap-1.5 rounded-xl border px-2.5 py-2.5 text-center"
           style={{
@@ -74,44 +119,53 @@ export function HabitTracker({
             borderColor: 'var(--rm-line)',
           }}
         >
-          {dayLabels.map((lbl, idx) => {
-            const isToday = idx === todayIdx;
-            const daysAgo = (todayIdx - idx + 7) % 7;
-            const isFilled =
-              (isToday && completedToday > 0) ||
-              (!isToday && idx < todayIdx && daysAgo <= maxActiveStreak);
-
+          {weekDays.map((day) => {
+            const hasSome = day.doneCount > 0;
             return (
-              <div key={`${lbl}-${idx}`} className="flex flex-col items-center gap-1.5">
+              <div
+                key={day.key}
+                title={`${day.key}: ${day.doneCount}/${habits.length}`}
+                className="flex flex-col items-center gap-1.5"
+              >
                 <span
                   className="text-[10px] font-semibold"
-                  style={{ color: isToday ? 'var(--rm-brand)' : 'var(--rm-muted)' }}
+                  style={{ color: day.isSelected ? 'var(--rm-brand)' : 'var(--rm-muted)' }}
                 >
-                  {lbl}
+                  {day.label}
                 </span>
                 <span
                   className={`flex h-5 w-5 items-center justify-center rounded-full border transition-all ${
-                    isFilled ? 'rm-pop' : ''
+                    day.allDone ? 'rm-pop' : ''
                   }`}
                   style={
-                    isFilled
+                    day.allDone
                       ? {
                           backgroundColor: 'var(--rm-pine)',
                           borderColor: 'var(--rm-pine)',
                           color: '#fffdf9',
                         }
-                      : isToday
+                      : hasSome
                         ? {
-                            backgroundColor: 'var(--rm-brand-soft)',
-                            borderColor: 'var(--rm-brand)',
+                            backgroundColor: 'var(--rm-pine-soft)',
+                            borderColor: 'var(--rm-pine)',
+                            color: 'var(--rm-pine)',
                           }
-                        : {
-                            backgroundColor: 'var(--rm-card)',
-                            borderColor: 'var(--rm-line)',
-                          }
+                        : day.isSelected
+                          ? {
+                              backgroundColor: 'var(--rm-brand-soft)',
+                              borderColor: 'var(--rm-brand)',
+                            }
+                          : {
+                              backgroundColor: 'var(--rm-card)',
+                              borderColor: 'var(--rm-line)',
+                            }
                   }
                 >
-                  {isFilled && <Check className="h-3 w-3 stroke-[3]" />}
+                  {day.allDone ? (
+                    <Check className="h-3 w-3 stroke-[3]" />
+                  ) : hasSome ? (
+                    <span className="text-[9px] font-bold leading-none">{day.doneCount}</span>
+                  ) : null}
                 </span>
               </div>
             );
@@ -151,20 +205,17 @@ export function HabitTracker({
           </div>
         ) : (
           habits.map((habit) => {
-            const isDoneToday = habit.lastCompletedDate === todayKey;
-            const activeStreak =
-              habit.lastCompletedDate === todayKey || habit.lastCompletedDate === yesterdayKey
-                ? habit.streak
-                : 0;
+            const isDoneOnDate = getHabitDatesSet(habit).has(selectedDate);
+            const activeStreak = getStreakForHabit(habit);
 
             return (
               <div
                 key={habit.id}
                 className={`flex items-center justify-between gap-3 rounded-2xl border p-4 transition-all duration-200 ${
-                  isDoneToday ? '' : 'rm-card rm-card-interactive'
+                  isDoneOnDate ? '' : 'rm-card rm-card-interactive'
                 }`}
                 style={
-                  isDoneToday
+                  isDoneOnDate
                     ? {
                         backgroundColor: 'var(--rm-pine-soft)',
                         borderColor: 'color-mix(in srgb, var(--rm-pine) 32%, transparent)',
@@ -174,15 +225,15 @@ export function HabitTracker({
               >
                 <button
                   type="button"
-                  onClick={() => onToggleHabitToday(habit.id)}
+                  onClick={() => onToggleHabitDate(habit.id, selectedDate)}
                   className="rm-press flex min-w-0 flex-1 items-center gap-3 text-left"
                 >
                   <span
                     className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-lg border transition-colors ${
-                      isDoneToday ? 'rm-pop' : ''
+                      isDoneOnDate ? 'rm-pop' : ''
                     }`}
                     style={
-                      isDoneToday
+                      isDoneOnDate
                         ? {
                             borderColor: 'var(--rm-pine)',
                             backgroundColor: 'var(--rm-pine)',
@@ -194,11 +245,11 @@ export function HabitTracker({
                           }
                     }
                   >
-                    {isDoneToday && <Check className="h-4 w-4 stroke-[3]" />}
+                    {isDoneOnDate && <Check className="h-4 w-4 stroke-[3]" />}
                   </span>
                   <span
                     className="truncate text-sm font-semibold transition-colors"
-                    style={{ color: isDoneToday ? 'var(--rm-pine)' : 'var(--rm-ink)' }}
+                    style={{ color: isDoneOnDate ? 'var(--rm-pine)' : 'var(--rm-ink)' }}
                   >
                     {habit.title}
                   </span>
@@ -207,7 +258,7 @@ export function HabitTracker({
                 <div className="flex shrink-0 items-center gap-2">
                   <span
                     className={`font-mono-num inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-semibold ${
-                      isDoneToday && activeStreak > 0 ? 'rm-pop' : ''
+                      isDoneOnDate && activeStreak > 0 ? 'rm-pop' : ''
                     }`}
                     style={
                       activeStreak > 0

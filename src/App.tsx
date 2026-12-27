@@ -63,7 +63,6 @@ import { APP_VERSION_NAME } from './version';
 import {
   clearUserDataStorage,
   getLocalDateKey,
-  getYesterdayDateKey,
   loadAlarms,
   loadAuthToken,
   loadAuthUser,
@@ -867,28 +866,41 @@ export function App() {
     showToast(pickText(locale, 'নতুন অভ্যাস যোগ হয়েছে', 'Habit added'));
   };
 
-  const handleToggleHabitToday = (id: string) => {
-    const todayKey = getLocalDateKey();
-    const yesterdayKey = getYesterdayDateKey();
+  const handleToggleHabitDate = (id: string, dateKey: string) => {
     setHabits((prev) =>
       prev.map((h) => {
         if (h.id !== id) return h;
-        const history = new Set(h.completedDates ?? (h.lastCompletedDate ? [h.lastCompletedDate] : []));
-        if (h.lastCompletedDate === todayKey) {
-          history.delete(todayKey);
-          return {
-            ...h,
-            streak: Math.max(0, h.streak - 1),
-            lastCompletedDate: h.streak > 1 ? yesterdayKey : null,
-            completedDates: Array.from(history).sort(),
-          };
+        const history = new Set(
+          h.completedDates && h.completedDates.length > 0
+            ? h.completedDates
+            : h.lastCompletedDate
+              ? [h.lastCompletedDate]
+              : [],
+        );
+        if (history.has(dateKey)) {
+          history.delete(dateKey);
+        } else {
+          history.add(dateKey);
         }
-        history.add(todayKey);
+        const sorted = Array.from(history).sort();
+        const lastCompletedDate = sorted.length > 0 ? sorted[sorted.length - 1] : null;
+
+        // Recompute true consecutive streak ending at latest completed date (or today/yesterday)
+        let streak = 0;
+        if (lastCompletedDate) {
+          const [y, m, d] = lastCompletedDate.split('-').map(Number);
+          const cursor = new Date(y, (m || 1) - 1, d || 1);
+          while (history.has(getLocalDateKey(cursor))) {
+            streak += 1;
+            cursor.setDate(cursor.getDate() - 1);
+          }
+        }
+
         return {
           ...h,
-          streak: h.lastCompletedDate === yesterdayKey ? h.streak + 1 : 1,
-          lastCompletedDate: todayKey,
-          completedDates: Array.from(history).sort(),
+          streak,
+          lastCompletedDate,
+          completedDates: sorted,
         };
       }),
     );
@@ -1478,13 +1490,21 @@ export function App() {
           )}
 
           {activeTab === 'habits' && (
-            <HabitTracker
-              habits={habits}
-              locale={locale}
-              onAddHabit={handleAddHabit}
-              onToggleHabitToday={handleToggleHabitToday}
-              onDeleteHabit={handleDeleteHabit}
-            />
+            <div className="space-y-4">
+              <DateNavBar
+                selectedDate={selectedDate}
+                locale={locale}
+                onChangeDate={setSelectedDate}
+              />
+              <HabitTracker
+                habits={habits}
+                selectedDate={selectedDate}
+                locale={locale}
+                onAddHabit={handleAddHabit}
+                onToggleHabitDate={handleToggleHabitDate}
+                onDeleteHabit={handleDeleteHabit}
+              />
+            </div>
           )}
 
           {activeTab === 'route' && (
