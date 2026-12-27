@@ -636,7 +636,7 @@ Return ONLY valid JSON object:
           }
         }
 
-        // POST /api/ai/chat (RouteMe AI v2: Gemini-first -> Llama 70B -> 8B -> Rule parser, multi-turn memory & full app control)
+        // POST /api/ai/chat (RouteMe AI v3: Natural Bengali Gemini-like general chat + permission-first app planning)
         if (url.pathname === '/api/ai/chat' && request.method === 'POST') {
           const body = await request.json().catch(() => null);
           const message = String(body?.message ?? '').trim();
@@ -645,10 +645,10 @@ Return ONLY valid JSON object:
           const ctx = body?.context && typeof body.context === 'object' ? body.context : {};
           const history = Array.isArray(body?.history)
             ? body.history
-                .slice(-6)
+                .slice(-10)
                 .map((m) => ({
                   role: m?.role === 'assistant' ? 'assistant' : 'user',
-                  content: String(m?.text ?? '').slice(0, 400),
+                  content: String(m?.text ?? '').slice(0, 600),
                 }))
                 .filter((m) => m.content)
             : [];
@@ -661,19 +661,30 @@ Return ONLY valid JSON object:
           tomorrowDate.setUTCDate(tomorrowDate.getUTCDate() + 1);
           const tomorrowKey = tomorrowDate.toISOString().slice(0, 10);
 
-          const langName = locale === 'en' ? 'English' : 'Bengali (Bangla)';
-          const sysPrompt = `You are RouteMe AI, a smart, concise action-taking personal planner assistant.
+          const hasBanglaChars = /[\u0980-\u09FF]/.test(message);
+          const replyLang =
+            hasBanglaChars || locale === 'bn'
+              ? 'natural, warm, fluent Bengali (বাংলা ভাষা — সহজ, সাবলীল ও বন্ধুত্বপূর্ণ)'
+              : 'natural, warm, helpful English';
+
+          const sysPrompt = `You are RouteMe AI — a smart, friendly, general-purpose personal assistant just like Gemini, built inside the RouteMe daily planner app.
 Today is ${todayKey}. Tomorrow is ${tomorrowKey}.
-Current user items (use their exact id or title/label when completing, toggling, or deleting):
+Current user items inside RouteMe:
 - tasks: ${JSON.stringify((ctx.tasks || []).slice(0, 15))}
 - alarms: ${JSON.stringify((ctx.alarms || []).slice(0, 12))}
 - habits: ${JSON.stringify((ctx.habits || []).slice(0, 12))}
 - focusMinToday: ${ctx.focusMin || 0}
 
+Rules:
+1. ALWAYS reply in ${replyLang}.
+2. You can talk freely about ANY topic (study, science, career, health, writing, ideas, coding, motivation, life advice, daily planning) — give thoughtful, useful, clear answers like Gemini.
+3. PERMISSION-FIRST APP SETUP: When the user discusses plans or asks to add/edit/delete/toggle tasks, alarms, habits, route stops, study milestones, or monthly goals, DO NOT claim they are already saved! Instead, put them in "proposedActions" and politely ask the user for permission at the end of your reply (e.g., "আপনি অনুমতি দিলে আমি নিচের প্ল্যানটি অ্যাপের সঠিক সেক্টরে সেট করে দেবো।").
+4. When just chatting or answering general questions with no app changes needed, set "proposedActions": [].
+
 Return ONLY a valid JSON object:
 {
-  "reply": "Short, natural, friendly reply in ${langName} confirming actions or answering.",
-  "actions": [ ... 0 to 8 actions from below ... ]
+  "reply": "Your natural, helpful response in ${replyLang}.",
+  "proposedActions": [ ... 0 to 8 items from allowed types below ... ]
 }
 
 Allowed action types:
@@ -688,14 +699,12 @@ Allowed action types:
 9. {"type":"add_stop","title":"...","location":"..."}
 10. {"type":"add_milestone","subject":"...","chapter":"...","keywords":"comma separated","scheduledTime":"HH:MM"}
 11. {"type":"add_goal","title":"...","target":3}
-12. {"type":"switch_tab","tab":"tasks|alarm|study|habits|route|focus|progress"}
-
-If user just asks a question or wants a plan/advice, set "actions":[] unless they explicitly ask you to add/change/complete/delete items.`;
+12. {"type":"switch_tab","tab":"tasks|alarm|study|habits|route|focus|progress"}`;
 
           let result = null;
           let provider = 'rule-parser';
 
-          // 1) Try Google Gemini if GEMINI_API_KEY secret is configured
+          // 1) Try Google Gemini 3.8 Flash first (8s safety timeout)
           if (env.GEMINI_API_KEY) {
             try {
               const gContents = [
@@ -716,7 +725,7 @@ If user just asks a question or wants a plan/advice, set "actions":[] unless the
                     contents: gContents,
                     generationConfig: {
                       responseMimeType: 'application/json',
-                      temperature: 0.35,
+                      temperature: 0.45,
                       thinkingConfig: { thinkingBudget: 0 },
                     },
                   }),
@@ -727,9 +736,14 @@ If user just asks a question or wants a plan/advice, set "actions":[] unless the
                 const rawText = gData?.candidates?.[0]?.content?.parts?.[0]?.text || '';
                 const parsed = extractJsonValue(rawText);
                 if (parsed && typeof parsed.reply === 'string') {
+                  const list = Array.isArray(parsed.proposedActions)
+                    ? parsed.proposedActions
+                    : Array.isArray(parsed.actions)
+                      ? parsed.actions
+                      : [];
                   result = {
                     reply: parsed.reply,
-                    actions: Array.isArray(parsed.actions) ? parsed.actions.slice(0, 8) : [],
+                    proposedActions: list.slice(0, 8),
                   };
                   provider = 'gemini';
                 }
@@ -739,7 +753,7 @@ If user just asks a question or wants a plan/advice, set "actions":[] unless the
             }
           }
 
-          // 2) Try stronger Cloudflare Workers AI Llama 3.3 70B, then 8B fallback
+          // 2) Cloudflare Workers AI: Llama 3.3 70B first, then 8B fallback
           if (!result && env.AI) {
             const models = [
               '@cf/meta/llama-3.3-70b-instruct-fp8-fast',
@@ -754,14 +768,19 @@ If user just asks a question or wants a plan/advice, set "actions":[] unless the
                     { role: 'user', content: message },
                   ],
                   response_format: { type: 'json_object' },
-                  temperature: 0.1,
-                  max_tokens: 900,
+                  temperature: 0.25,
+                  max_tokens: 1200,
                 });
                 const parsed = extractJsonValue(aiRes?.response ?? aiRes);
                 if (parsed && typeof parsed.reply === 'string') {
+                  const list = Array.isArray(parsed.proposedActions)
+                    ? parsed.proposedActions
+                    : Array.isArray(parsed.actions)
+                      ? parsed.actions
+                      : [];
                   result = {
                     reply: parsed.reply,
-                    actions: Array.isArray(parsed.actions) ? parsed.actions.slice(0, 8) : [],
+                    proposedActions: list.slice(0, 8),
                   };
                   provider = model.includes('70b') ? 'workers-ai-70b' : 'workers-ai-8b';
                   break;
@@ -775,9 +794,9 @@ If user just asks a question or wants a plan/advice, set "actions":[] unless the
           // 3) Smart rule-based fallback
           if (!result) {
             const rule = ruleParseVoice(message);
-            const actions = [];
+            const proposedActions = [];
             if (rule.wantAlarm && rule.time) {
-              actions.push({
+              proposedActions.push({
                 type: 'add_alarm',
                 label: rule.title,
                 time: rule.time,
@@ -785,13 +804,13 @@ If user just asks a question or wants a plan/advice, set "actions":[] unless the
                 ringtone: 'classic',
               });
             } else if (/অভ্যাস|habit/i.test(message)) {
-              actions.push({
+              proposedActions.push({
                 type: 'add_habit',
                 title: rule.title,
                 category: rule.category === 'health' ? 'health' : 'routine',
               });
-            } else {
-              actions.push({
+            } else if (/যোগ|সেট|রাখো|add|set|create|remind|plan|প্লান/i.test(message)) {
+              proposedActions.push({
                 type: 'add_task',
                 title: rule.title,
                 timeBlock: rule.timeBlock,
@@ -803,14 +822,23 @@ If user just asks a question or wants a plan/advice, set "actions":[] unless the
             }
             result = {
               reply:
-                locale === 'en'
-                  ? `Done! I've added "${rule.title}" for you.`
-                  : `হয়ে গেছে! "${rule.title}" অ্যাপে যোগ করে দিয়েছি।`,
-              actions,
+                proposedActions.length > 0
+                  ? locale === 'en'
+                    ? `Should I add "${rule.title}" to your RouteMe app?`
+                    : `আপনি অনুমতি দিলে আমি "${rule.title}" আপনার RouteMe অ্যাপে সেট করে দেবো। নিচে অনুমোদন করুন।`
+                  : locale === 'en'
+                    ? `I'm here! Tell me what you'd like to talk about or plan today.`
+                    : `আমি আছি! যেকোনো বিষয় নিয়ে কথা বলতে পারেন অথবা আজকের কাজের প্ল্যান বলুন — আমি সাজিয়ে দেবো।`,
+              proposedActions,
             };
           }
 
-          return json({ reply: result.reply, actions: result.actions, provider });
+          return json({
+            reply: result.reply,
+            actions: [], // Always permission-first!
+            proposedActions: result.proposedActions,
+            provider,
+          });
         }
 
         // POST /api/share (create or update read-only accountability share link)

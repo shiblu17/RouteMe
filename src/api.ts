@@ -203,7 +203,12 @@ export function sendAiChatApi(payload: {
     habits: { id: string; title: string }[];
     focusMin: number;
   };
-}): Promise<{ reply: string; actions: AiChatAction[]; provider: string }> {
+}): Promise<{
+  reply: string;
+  actions: AiChatAction[];
+  proposedActions?: AiChatAction[];
+  provider: string;
+}> {
   return apiFetch('/api/ai/chat', {
     method: 'POST',
     body: JSON.stringify(payload),
