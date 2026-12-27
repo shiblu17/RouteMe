@@ -359,3 +359,14 @@ export function fetchMoodInsightApi(payload: {
     body: JSON.stringify(payload),
   });
 }
+
+export function breakdownTaskApi(payload: {
+  title: string;
+  notes?: string;
+  locale: 'bn' | 'en';
+}): Promise<{ subtasks: string[]; provider: string }> {
+  return apiFetch('/api/ai/breakdown-task', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}

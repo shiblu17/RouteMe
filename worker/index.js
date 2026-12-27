@@ -1674,6 +1674,131 @@ Return ONLY valid JSON:
           return json({ insight: fallback, provider: 'rule' });
         }
 
+        // POST /api/ai/breakdown-task (AI breaks a big task into 3-5 small actionable subtasks)
+        if (url.pathname === '/api/ai/breakdown-task' && request.method === 'POST') {
+          const body = await request.json().catch(() => null);
+          const title = String(body?.title ?? '').trim();
+          const notes = String(body?.notes ?? '').trim();
+          const locale = body?.locale === 'en' ? 'en' : 'bn';
+          if (!title) {
+            return json({ error: 'Task title is required.' }, 400);
+          }
+
+          const langName = locale === 'en' ? 'English' : 'Bengali (Bangla)';
+          const prompt = `Break this task into 3 to 5 short, concrete, actionable checklist subtasks in ${langName}:
+Task: ${title}
+${notes ? `Notes: ${notes}` : ''}
+
+Return ONLY valid JSON:
+{"subtasks":["short step 1","short step 2","short step 3"]}`;
+
+          let subtasks = null;
+          let provider = 'fallback';
+
+          if (env.GEMINI_API_KEY) {
+            try {
+              const gRes = await fetch(
+                `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent?key=${env.GEMINI_API_KEY}`,
+                {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json' },
+                  signal: AbortSignal.timeout(7000),
+                  body: JSON.stringify({
+                    contents: [{ parts: [{ text: prompt }] }],
+                    generationConfig: {
+                      responseMimeType: 'application/json',
+                      temperature: 0.3,
+                      thinkingConfig: { thinkingBudget: 0 },
+                    },
+                  }),
+                },
+              );
+              if (gRes.ok) {
+                const gData = await gRes.json();
+                const parsed = extractJsonValue(
+                  gData?.candidates?.[0]?.content?.parts?.[0]?.text || '',
+                );
+                if (Array.isArray(parsed?.subtasks) && parsed.subtasks.length > 0) {
+                  subtasks = parsed.subtasks;
+                  provider = 'gemini';
+                }
+              }
+            } catch {
+              // Fall through
+            }
+          }
+
+          if (!subtasks && env.OPENROUTER_API_KEY) {
+            const orRes = await callOpenRouter(
+              env,
+              [
+                {
+                  role: 'system',
+                  content: 'Output ONLY valid JSON {"subtasks":["..."]} with 3-5 short steps.',
+                },
+                { role: 'user', content: prompt },
+              ],
+              { jsonMode: true, maxTokens: 400, timeoutMs: 8000 },
+            );
+            if (orRes) {
+              const parsed = extractJsonValue(orRes.text);
+              if (Array.isArray(parsed?.subtasks) && parsed.subtasks.length > 0) {
+                subtasks = parsed.subtasks;
+                provider = `openrouter:${orRes.model.split('/').pop()?.replace(':free', '')}`;
+              }
+            }
+          }
+
+          if (!subtasks && env.AI) {
+            try {
+              const aiRes = await env.AI.run('@cf/meta/llama-3.1-8b-instruct-fast', {
+                messages: [
+                  {
+                    role: 'system',
+                    content:
+                      'Output ONLY valid JSON object {"subtasks":["step 1","step 2","step 3"]} with 3 to 5 short actionable steps.',
+                  },
+                  { role: 'user', content: prompt },
+                ],
+                response_format: { type: 'json_object' },
+                max_tokens: 350,
+              });
+              const parsed = extractJsonValue(aiRes?.response ?? aiRes);
+              if (Array.isArray(parsed?.subtasks) && parsed.subtasks.length > 0) {
+                subtasks = parsed.subtasks;
+                provider = 'workers-ai';
+              }
+            } catch {
+              // Fall through
+            }
+          }
+
+          const clean = (subtasks || [])
+            .map((s) => String(s ?? '').trim())
+            .filter(Boolean)
+            .slice(0, 5);
+
+          if (clean.length === 0) {
+            return json({
+              subtasks:
+                locale === 'en'
+                  ? [
+                      `Plan & gather materials for "${title}"`,
+                      `Complete main work (25m focus sprint)`,
+                      'Review and finalize',
+                    ]
+                  : [
+                      `"${title}"-এর প্রয়োজনীয় তথ্য ও প্রস্তুতি নিন`,
+                      'মূল অংশটি ২৫ মিনিট ফোকাসে শেষ করুন',
+                      'শেষবার চেক করে সম্পন্ন করুন',
+                    ],
+              provider: 'local-fallback',
+            });
+          }
+
+          return json({ subtasks: clean, provider });
+        }
+
         // DELETE /api/groups/:code/leave
         if (
           url.pathname.startsWith('/api/groups/') &&

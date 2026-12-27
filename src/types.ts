@@ -24,6 +24,8 @@ export interface Task {
   notes?: string;
   recurrence?: TaskRecurrence;
   dueDate?: string; // YYYY-MM-DD
+  scheduledTime?: string; // HH:MM (24-hour)
+  estimatedMinutes?: number; // e.g. 15, 30, 45, 60, 90, 120
   lastCompletedDate?: string | null; // YYYY-MM-DD
   subtasks?: Subtask[];
   createdAt: string;

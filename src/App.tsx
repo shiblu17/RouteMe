@@ -954,6 +954,28 @@ export function App() {
     setTasks((prev) => prev.map((t) => (t.id === id ? { ...t, title } : t)));
   };
 
+  const handleUpdateTask = (id: string, patch: Partial<Omit<Task, 'id' | 'createdAt'>>) => {
+    setTasks((prev) => prev.map((t) => (t.id === id ? { ...t, ...patch } : t)));
+    showToast(pickText(locale, 'টাস্ক আপডেট হয়েছে', 'Task updated'));
+  };
+
+  const handleMoveTaskTomorrow = (id: string) => {
+    const tomorrowKey = addDaysToDateKey(selectedDate, 1);
+    setTasks((prev) => prev.map((t) => (t.id === id ? { ...t, dueDate: tomorrowKey } : t)));
+    showToast(pickText(locale, 'আগামীকালে সরানো হয়েছে', 'Moved to tomorrow'));
+  };
+
+  const handleStartTaskFocus = (task: Task) => {
+    setActiveTab('focus');
+    showToast(
+      pickText(
+        locale,
+        `ফোকাস শুরু: ${task.title}`,
+        `Focus on: ${task.title}`,
+      ),
+    );
+  };
+
   const handleAddSubtask = (taskId: string, title: string) => {
     setTasks((prev) =>
       prev.map((t) =>
@@ -963,6 +985,30 @@ export function App() {
               subtasks: [...(t.subtasks ?? []), { id: makeId(), title, completed: false }],
             }
           : t,
+      ),
+    );
+  };
+
+  const handleAddSubtasksBatch = (taskId: string, titles: string[]) => {
+    if (titles.length === 0) return;
+    setTasks((prev) =>
+      prev.map((t) =>
+        t.id === taskId
+          ? {
+              ...t,
+              subtasks: [
+                ...(t.subtasks ?? []),
+                ...titles.map((title) => ({ id: makeId(), title, completed: false })),
+              ],
+            }
+          : t,
+      ),
+    );
+    showToast(
+      pickText(
+        locale,
+        `AI ${titles.length}টি সাবটাস্ক যোগ করেছে`,
+        `AI added ${titles.length} subtasks`,
       ),
     );
   };
@@ -1739,7 +1785,17 @@ export function App() {
                   tasks={tasksForSelectedDate}
                   alarms={alarms}
                   milestones={milestones}
+                  habits={habits}
+                  routeStops={stopsForSelectedDate}
+                  exams={exams}
+                  flashcards={flashcards}
                   onToggleTask={handleToggleComplete}
+                  onToggleHabitDate={handleToggleHabitDate}
+                  onToggleStop={(id) =>
+                    setRouteStops((prev) =>
+                      prev.map((s) => (s.id === id ? { ...s, completed: !s.completed } : s)),
+                    )
+                  }
                 />
               )}
 
@@ -1788,6 +1844,7 @@ export function App() {
 
               <QuickAddForm
                 locale={locale}
+                selectedDate={selectedDate}
                 onAddTask={handleAddTask}
                 onVoiceAlarm={(label, time) => {
                   handleAddAlarm({
@@ -1836,8 +1893,12 @@ export function App() {
                         onToggleComplete={handleToggleComplete}
                         onToggleTopPriority={handleToggleTopPriority}
                         onUpdateTitle={handleUpdateTitle}
+                        onUpdateTask={handleUpdateTask}
+                        onMoveTomorrow={handleMoveTaskTomorrow}
+                        onStartFocus={handleStartTaskFocus}
                         onDelete={handleDelete}
                         onAddSubtask={handleAddSubtask}
+                        onAddSubtasksBatch={handleAddSubtasksBatch}
                         onToggleSubtask={handleToggleSubtask}
                         onDeleteSubtask={handleDeleteSubtask}
                       />
@@ -1845,6 +1906,45 @@ export function App() {
                   </div>
                 </section>
               )}
+
+              {/* Compact Daily Progress Strip */}
+              {tasksForSelectedDate.length > 0 && (() => {
+                const total = tasksForSelectedDate.length;
+                const pct = Math.round((completedCount / total) * 100);
+                const remMin = tasksForSelectedDate
+                  .filter((t) => !t.completed)
+                  .reduce((sum, t) => sum + (t.estimatedMinutes || 0), 0);
+                return (
+                  <div className="rm-card flex flex-col gap-1.5 rounded-2xl px-4 py-3">
+                    <div className="flex items-center justify-between text-xs font-semibold">
+                      <span>
+                        {pickText(
+                          locale,
+                          `আজকের অগ্রগতি: ${completedCount}/${total} কাজ (${pct}%)`,
+                          `Today: ${completedCount}/${total} done (${pct}%)`,
+                        )}
+                      </span>
+                      {remMin > 0 && (
+                        <span className="font-mono-num text-[11px]" style={{ color: 'var(--rm-muted)' }}>
+                          {pickText(locale, `বাকি ~${remMin} মি.`, `~${remMin}m left`)}
+                        </span>
+                      )}
+                    </div>
+                    <div
+                      className="h-1.5 w-full overflow-hidden rounded-full"
+                      style={{ backgroundColor: 'var(--rm-surface)' }}
+                    >
+                      <div
+                        className="rm-bar-fill h-full rounded-full"
+                        style={{
+                          width: `${pct}%`,
+                          backgroundColor: pct >= 100 ? 'var(--rm-pine)' : 'var(--rm-brand)',
+                        }}
+                      />
+                    </div>
+                  </div>
+                );
+              })()}
 
               <section className="space-y-3">
                 <div className="rm-card flex flex-col gap-3 rounded-2xl p-3.5">
@@ -1974,8 +2074,12 @@ export function App() {
                         onToggleComplete={handleToggleComplete}
                         onToggleTopPriority={handleToggleTopPriority}
                         onUpdateTitle={handleUpdateTitle}
+                        onUpdateTask={handleUpdateTask}
+                        onMoveTomorrow={handleMoveTaskTomorrow}
+                        onStartFocus={handleStartTaskFocus}
                         onDelete={handleDelete}
                         onAddSubtask={handleAddSubtask}
+                        onAddSubtasksBatch={handleAddSubtasksBatch}
                         onToggleSubtask={handleToggleSubtask}
                         onDeleteSubtask={handleDeleteSubtask}
                       />

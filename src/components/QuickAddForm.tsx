@@ -25,17 +25,36 @@ interface SpeechRecognitionInstance {
 
 interface QuickAddFormProps {
   locale: Locale;
+  selectedDate: string;
   onAddTask: (task: Omit<Task, 'id' | 'completed' | 'createdAt'>) => void;
   onVoiceAlarm?: (label: string, time: string) => void;
   topPriorityCount: number;
 }
 
-export function QuickAddForm({ locale, onAddTask, onVoiceAlarm, topPriorityCount }: QuickAddFormProps) {
+function inferTimeBlock(timeStr: string): TimeBlock | null {
+  if (!/^\d{2}:\d{2}$/.test(timeStr)) return null;
+  const h = Number(timeStr.slice(0, 2));
+  if (h >= 4 && h < 12) return 'morning';
+  if (h >= 12 && h < 17) return 'afternoon';
+  if (h >= 17 && h < 21) return 'evening';
+  return 'night';
+}
+
+export function QuickAddForm({
+  locale,
+  selectedDate,
+  onAddTask,
+  onVoiceAlarm,
+  topPriorityCount,
+}: QuickAddFormProps) {
   const [title, setTitle] = useState('');
   const [priority, setPriority] = useState<Priority>('medium');
   const [timeBlock, setTimeBlock] = useState<TimeBlock>('morning');
   const [category, setCategory] = useState<Category>('personal');
   const [isTopPriority, setIsTopPriority] = useState(false);
+  const [dueDate, setDueDate] = useState('');
+  const [scheduledTime, setScheduledTime] = useState('');
+  const [estimatedMinutes, setEstimatedMinutes] = useState<string>('');
   const [location, setLocation] = useState('');
   const [notes, setNotes] = useState('');
   const [recurrence, setRecurrence] = useState<TaskRecurrence>('none');
@@ -54,7 +73,9 @@ export function QuickAddForm({ locale, onAddTask, onVoiceAlarm, topPriorityCount
       setTimeBlock(parsed.timeBlock);
       setCategory(parsed.category);
       if (parsed.time) {
-        setNotes(parsed.time);
+        setScheduledTime(parsed.time);
+        const inferred = inferTimeBlock(parsed.time);
+        if (inferred) setTimeBlock(inferred);
       }
       if (parsed.wantAlarm && parsed.time && onVoiceAlarm) {
         onVoiceAlarm(parsed.title || clean, parsed.time);
@@ -131,12 +152,18 @@ export function QuickAddForm({ locale, onAddTask, onVoiceAlarm, topPriorityCount
       timeBlock,
       category,
       isTopPriority,
+      dueDate: dueDate || selectedDate,
+      scheduledTime: scheduledTime || undefined,
+      estimatedMinutes: estimatedMinutes ? Number(estimatedMinutes) : undefined,
       location: location.trim() || undefined,
       notes: notes.trim() || undefined,
       recurrence: recurrence === 'none' ? undefined : recurrence,
     });
 
     setTitle('');
+    setDueDate('');
+    setScheduledTime('');
+    setEstimatedMinutes('');
     setLocation('');
     setNotes('');
     setRecurrence('none');
@@ -257,6 +284,65 @@ export function QuickAddForm({ locale, onAddTask, onVoiceAlarm, topPriorityCount
                     {PRIORITY_LABELS[locale][p.id]}
                   </option>
                 ))}
+              </select>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+            <div>
+              <label
+                className="mb-1 block text-[11px] font-semibold uppercase tracking-wider"
+                style={{ color: 'var(--rm-muted)' }}
+              >
+                {pickText(locale, 'তারিখ', 'Date')}
+              </label>
+              <input
+                type="date"
+                value={dueDate || selectedDate}
+                onChange={(e) => setDueDate(e.target.value)}
+                className="rm-input font-mono-num w-full rounded-lg px-3 py-2 text-xs font-medium"
+              />
+            </div>
+
+            <div>
+              <label
+                className="mb-1 block text-[11px] font-semibold uppercase tracking-wider"
+                style={{ color: 'var(--rm-muted)' }}
+              >
+                {pickText(locale, 'নির্দিষ্ট সময় (ঐচ্ছিক)', 'Exact Time')}
+              </label>
+              <input
+                type="time"
+                value={scheduledTime}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setScheduledTime(val);
+                  const inferred = inferTimeBlock(val);
+                  if (inferred) setTimeBlock(inferred);
+                }}
+                className="rm-input font-mono-num w-full rounded-lg px-3 py-2 text-xs font-medium"
+              />
+            </div>
+
+            <div>
+              <label
+                className="mb-1 block text-[11px] font-semibold uppercase tracking-wider"
+                style={{ color: 'var(--rm-muted)' }}
+              >
+                {pickText(locale, 'সময়কাল (মিনিট)', 'Duration')}
+              </label>
+              <select
+                value={estimatedMinutes}
+                onChange={(e) => setEstimatedMinutes(e.target.value)}
+                className="rm-input font-mono-num w-full rounded-lg px-3 py-2 text-xs font-medium"
+              >
+                <option value="">{pickText(locale, 'নির্ধারণ নেই', 'None')}</option>
+                <option value="15">15m</option>
+                <option value="30">30m</option>
+                <option value="45">45m</option>
+                <option value="60">60m (1h)</option>
+                <option value="90">90m (1.5h)</option>
+                <option value="120">120m (2h)</option>
               </select>
             </div>
           </div>
