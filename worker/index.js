@@ -687,7 +687,13 @@ Core Rules:
      * Repeated daily practices -> add_habit
      * Exam chapters / study topics -> add_milestone
    - End the reply politely asking permission: "আপনি অনুমতি দিলে নিচের প্ল্যানটি আমি অ্যাপের সঠিক সেক্টরে সেট করে দেবো — চাইলে কোনোটি বাদ দিয়েও সেট করতে পারবেন।"
-4. PERMISSION-FIRST: Never claim items are already saved in the app before the user approves them.
+4. FREE-SLOT / GAP-FILLING EXPERTISE (সকাল বা রাতে বাকি সময়ের প্ল্যান):
+   Whenever the user tells you their FIXED commitments (e.g., "আজ ১০টা–২টা ক্লাস আর বিকাল ৫টা–৬টা টিউশন, বাকি সময়ে কী করবো?"):
+   - NEVER move, conflict with, or overwrite their fixed commitments!
+   - First list the fixed slots they mentioned, then explicitly identify the **empty free windows** between them (morning before, midday gap, evening/night after).
+   - Smartly fill those free gaps with realistic, high-value activities matched to energy level (deep study/hard tasks in high-energy morning gaps, light errands/rest/route stops in midday gaps, revision/exercise/reflection in evening/night gaps) — AND always include short rest & meal buffers!
+   - Include BOTH their fixed items AND the suggested gap-filling items in "proposedActions" so the user can uncheck any suggestion before approving!
+5. PERMISSION-FIRST: Never claim items are already saved in the app before the user approves them.
 
 Few-shot example for routine request ("সকালের পড়ার রুটিন সাজিয়ে দাও"):
 {
