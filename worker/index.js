@@ -146,6 +146,48 @@ function ruleParseVoice(transcript) {
   return { title: raw, time, timeBlock, category, dayOffset, wantAlarm };
 }
 
+const OPENROUTER_FREE_MODELS = [
+  'google/gemma-4-31b-it:free',
+  'nvidia/nemotron-3.5-super-vl:free',
+];
+
+async function callOpenRouter(env, messages, { jsonMode = true, maxTokens = 1400, timeoutMs = 10000 } = {}) {
+  if (!env.OPENROUTER_API_KEY) return null;
+  for (const model of OPENROUTER_FREE_MODELS) {
+    try {
+      const body = {
+        model,
+        messages,
+        max_tokens: maxTokens,
+        temperature: 0.3,
+      };
+      if (jsonMode) {
+        body.response_format = { type: 'json_object' };
+      }
+      const res = await fetch('https://openrouter.ai/api/v1/chat/completions', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${env.OPENROUTER_API_KEY}`,
+          'HTTP-Referer': 'https://routeme.atiquzzaman116592.workers.dev',
+          'X-Title': 'RouteMe',
+        },
+        signal: AbortSignal.timeout(timeoutMs),
+        body: JSON.stringify(body),
+      });
+      if (!res.ok) continue;
+      const data = await res.json();
+      const content = data?.choices?.[0]?.message?.content;
+      if (typeof content === 'string' && content.trim()) {
+        return { text: content, model };
+      }
+    } catch {
+      // Try next free model
+    }
+  }
+  return null;
+}
+
 function generateToken() {
   const bytes = new Uint8Array(32);
   crypto.getRandomValues(bytes);
@@ -485,7 +527,30 @@ Return ONLY valid JSON object:
               }
             }
           } catch {
-            // Fall through to Workers AI
+            // Fall through to OpenRouter / Workers AI
+          }
+
+          if (!questions && env.OPENROUTER_API_KEY) {
+            const orRes = await callOpenRouter(
+              env,
+              [
+                {
+                  role: 'system',
+                  content:
+                    'You are a strict JSON quiz generator. Output ONLY valid JSON object with key "questions" containing 5 MCQ items.',
+                },
+                { role: 'user', content: prompt },
+              ],
+              { jsonMode: true, maxTokens: 1400, timeoutMs: 9000 },
+            );
+            if (orRes) {
+              const parsed = extractJsonValue(orRes.text);
+              const arr = Array.isArray(parsed) ? parsed : parsed?.questions;
+              if (Array.isArray(arr) && arr.length >= 2) {
+                questions = arr.slice(0, 5);
+                provider = `openrouter:${orRes.model.split('/').pop()?.replace(':free', '')}`;
+              }
+            }
           }
 
           if (!questions && env.AI) {
@@ -828,7 +893,45 @@ Allowed action types:
                 }
               }
             } catch {
-              // Fall through to Cloudflare Workers AI
+              // Fall through to OpenRouter / Cloudflare Workers AI
+            }
+          }
+
+          // 1.2) Try OpenRouter :free models (Gemma 4 31B / Nemotron 3.5 Super VL) — supports text & images!
+          if (!result && env.OPENROUTER_API_KEY && !pdfBase64) {
+            const orUserContent = imageBase64
+              ? [
+                  { type: 'text', text: `${effectiveMessage}${attachedText}` },
+                  {
+                    type: 'image_url',
+                    image_url: { url: `data:${imageMime};base64,${imageBase64}` },
+                  },
+                ]
+              : `${effectiveMessage}${attachedText}`;
+            const orMessages = [
+              { role: 'system', content: sysPrompt },
+              ...history,
+              { role: 'user', content: orUserContent },
+            ];
+            const orRes = await callOpenRouter(env, orMessages, {
+              jsonMode: true,
+              maxTokens: 1500,
+              timeoutMs: 11000,
+            });
+            if (orRes) {
+              const parsed = extractJsonValue(orRes.text);
+              if (parsed && typeof parsed.reply === 'string') {
+                const list = Array.isArray(parsed.proposedActions)
+                  ? parsed.proposedActions
+                  : Array.isArray(parsed.actions)
+                    ? parsed.actions
+                    : [];
+                result = {
+                  reply: parsed.reply,
+                  proposedActions: list.slice(0, 12),
+                };
+                provider = `openrouter:${orRes.model.split('/').pop()?.replace(':free', '')}`;
+              }
             }
           }
 
@@ -1309,7 +1412,30 @@ Return ONLY valid JSON:
               }
             }
           } catch {
-            // Fall through to Workers AI
+            // Fall through to OpenRouter / Workers AI
+          }
+
+          if (!cards && env.OPENROUTER_API_KEY) {
+            const orRes = await callOpenRouter(
+              env,
+              [
+                {
+                  role: 'system',
+                  content:
+                    'Output ONLY valid JSON object {"cards":[{"front":"...","back":"..."}]} with 5 active-recall flashcards.',
+                },
+                { role: 'user', content: prompt },
+              ],
+              { jsonMode: true, maxTokens: 900, timeoutMs: 9000 },
+            );
+            if (orRes) {
+              const parsed = extractJsonValue(orRes.text);
+              const arr = Array.isArray(parsed?.cards) ? parsed.cards : Array.isArray(parsed) ? parsed : null;
+              if (arr && arr.length > 0) {
+                cards = arr.slice(0, 6);
+                provider = `openrouter:${orRes.model.split('/').pop()?.replace(':free', '')}`;
+              }
+            }
           }
 
           if (!cards && env.AI) {
