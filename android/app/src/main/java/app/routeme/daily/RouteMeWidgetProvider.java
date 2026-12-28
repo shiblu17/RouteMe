@@ -53,7 +53,23 @@ public class RouteMeWidgetProvider extends AppWidgetProvider {
         );
         views.setOnClickPendingIntent(R.id.widget_root, pi);
 
+        views.setOnClickPendingIntent(R.id.widget_btn_tasks, makeTabIntent(context, 101, "tasks"));
+        views.setOnClickPendingIntent(R.id.widget_btn_focus, makeTabIntent(context, 102, "focus"));
+        views.setOnClickPendingIntent(R.id.widget_btn_ai, makeTabIntent(context, 103, "ai"));
+
         manager.updateAppWidget(appWidgetId, views);
+    }
+
+    private static PendingIntent makeTabIntent(Context context, int requestCode, String tab) {
+        Intent intent = new Intent(context, MainActivity.class);
+        intent.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        intent.putExtra(RouteMeAlarmPlugin.EXTRA_OPEN_TAB, tab);
+        return PendingIntent.getActivity(
+            context,
+            requestCode,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
+        );
     }
 
     @Override

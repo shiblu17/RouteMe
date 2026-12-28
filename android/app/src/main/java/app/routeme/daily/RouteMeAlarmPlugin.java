@@ -3,7 +3,9 @@ package app.routeme.daily;
 import android.Manifest;
 import android.app.Activity;
 import android.app.AlarmManager;
+import android.app.NotificationChannel;
 import android.app.NotificationManager;
+import android.app.PendingIntent;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageInfo;
@@ -15,6 +17,7 @@ import android.speech.RecognizerIntent;
 import android.view.View;
 import android.view.WindowManager;
 import androidx.activity.result.ActivityResult;
+import androidx.core.app.NotificationCompat;
 import androidx.core.content.ContextCompat;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
@@ -451,9 +454,93 @@ public class RouteMeAlarmPlugin extends Plugin {
         }
     }
 
+    private static final String LIVE_CHANNEL_ID = "routeme_live_channel";
+    private static final int LIVE_NOTIFICATION_ID = 9105;
+    public static final String EXTRA_OPEN_TAB = "routeme_open_tab";
+    private static String pendingLaunchTab = null;
+
+    private void ensureLiveChannel(Context ctx) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            NotificationManager nm = (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
+            if (nm == null) return;
+            NotificationChannel ch = new NotificationChannel(
+                LIVE_CHANNEL_ID,
+                "RouteMe Live Status",
+                NotificationManager.IMPORTANCE_LOW
+            );
+            ch.setDescription("Ongoing next class, task, or focus status");
+            ch.setShowBadge(false);
+            nm.createNotificationChannel(ch);
+        }
+    }
+
+    @PluginMethod
+    public void showLiveNotification(PluginCall call) {
+        String title = call.getString("title", "RouteMe");
+        String body = call.getString("body", "");
+        boolean ongoing = Boolean.TRUE.equals(call.getBoolean("ongoing", true));
+        Context ctx = getContext();
+        ensureLiveChannel(ctx);
+
+        try {
+            NotificationManager nm = (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
+            if (nm == null) {
+                call.resolve();
+                return;
+            }
+            Intent openIntent = new Intent(ctx, MainActivity.class);
+            openIntent.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+            PendingIntent pi = PendingIntent.getActivity(
+                ctx,
+                9105,
+                openIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
+            );
+            NotificationCompat.Builder builder = new NotificationCompat.Builder(ctx, LIVE_CHANNEL_ID)
+                .setSmallIcon(android.R.drawable.ic_menu_recent_history)
+                .setContentTitle(title)
+                .setContentText(body)
+                .setOngoing(ongoing)
+                .setOnlyAlertOnce(true)
+                .setPriority(NotificationCompat.PRIORITY_LOW)
+                .setContentIntent(pi);
+            nm.notify(LIVE_NOTIFICATION_ID, builder.build());
+        } catch (Exception ignored) {}
+        call.resolve();
+    }
+
+    @PluginMethod
+    public void clearLiveNotification(PluginCall call) {
+        try {
+            NotificationManager nm = (NotificationManager) getContext().getSystemService(Context.NOTIFICATION_SERVICE);
+            if (nm != null) nm.cancel(LIVE_NOTIFICATION_ID);
+        } catch (Exception ignored) {}
+        call.resolve();
+    }
+
+    @PluginMethod
+    public void consumeLaunchTab(PluginCall call) {
+        String tab = pendingLaunchTab;
+        if (tab == null && getActivity() != null && getActivity().getIntent() != null) {
+            Intent intent = getActivity().getIntent();
+            if (intent.hasExtra(EXTRA_OPEN_TAB)) {
+                tab = intent.getStringExtra(EXTRA_OPEN_TAB);
+                intent.removeExtra(EXTRA_OPEN_TAB);
+            }
+        }
+        pendingLaunchTab = null;
+        JSObject ret = new JSObject();
+        ret.put("tab", tab != null ? tab : "");
+        call.resolve(ret);
+    }
+
     @Override
     protected void handleOnNewIntent(Intent intent) {
         super.handleOnNewIntent(intent);
+        if (intent != null && intent.hasExtra(EXTRA_OPEN_TAB)) {
+            pendingLaunchTab = intent.getStringExtra(EXTRA_OPEN_TAB);
+            intent.removeExtra(EXTRA_OPEN_TAB);
+        }
         if (intent != null && intent.hasExtra(AlarmReceiver.EXTRA_ALARM_ID)) {
             JSObject data = new JSObject();
             data.put("id", intent.getStringExtra(AlarmReceiver.EXTRA_ALARM_ID));

@@ -80,6 +80,9 @@ interface RouteMeAlarmNative {
     enableDnd: boolean;
     pinScreen: boolean;
   }): Promise<FocusModeResult>;
+  showLiveNotification(opts: { title: string; body: string; ongoing: boolean }): Promise<void>;
+  clearLiveNotification(): Promise<void>;
+  consumeLaunchTab(): Promise<{ tab: string }>;
   addListener(
     eventName: 'alarmTriggered',
     listenerFunc: (data: {
@@ -289,6 +292,38 @@ export async function setNativeFocusMode(
     return await NativePlugin.setFocusMode({ active, enableDnd, pinScreen });
   } catch {
     return null;
+  }
+}
+
+export async function showNativeLiveNotification(
+  title: string,
+  body: string,
+  ongoing = true,
+): Promise<void> {
+  if (!isNativeAlarmSupported()) return;
+  try {
+    await NativePlugin.showLiveNotification({ title, body, ongoing });
+  } catch {
+    // Ignore on older APKs
+  }
+}
+
+export async function clearNativeLiveNotification(): Promise<void> {
+  if (!isNativeAlarmSupported()) return;
+  try {
+    await NativePlugin.clearLiveNotification();
+  } catch {
+    // Ignore
+  }
+}
+
+export async function consumeNativeLaunchTab(): Promise<string> {
+  if (!isNativeAlarmSupported()) return '';
+  try {
+    const res = await NativePlugin.consumeLaunchTab();
+    return res?.tab || '';
+  } catch {
+    return '';
   }
 }
 

@@ -333,16 +333,16 @@ export default {
 
           const origin = url.origin;
           return json({
-            versionCode: 15,
-            versionName: '2.5',
+            versionCode: 16,
+            versionName: '2.6',
             downloadUrl:
               'https://github.com/shiblu17/RouteMe/releases/latest/download/RouteMe.apk',
             webHash: ota?.webHash || null,
             webBundleSize: ota?.size || null,
             webBundleUrl: ota?.webHash ? `${origin}/ota/bundle.zip?v=${ota.webHash}` : null,
             notes: {
-              bn: 'v2.5: কীবোর্ড ডাবল-প্যাডিং/স্ক্রিন ছোট হয়ে যাওয়ার সমস্যা ফিক্স + ক্লাউড সিঙ্ক ওভাররাইট গার্ড + PIN রিসেট + AI নিরাপত্তা।',
-              en: 'v2.5: Fixed keyboard double-padding bug + cloud sync conflict guard + forgot PIN reset + AI endpoint auth.',
+              bn: 'v2.6: লাইভ অনগোয়িং স্ট্যাটাস বার নোটিফিকেশন + ইন্টারঅ্যাক্টিভ হোমস্ক্রিন উইজেট (Tasks / Focus / AI কুইক বাটন)।',
+              en: 'v2.6: Added live ongoing status bar notification + interactive home screen widget quick buttons (Tasks / Focus / AI).',
             },
             updatedAt: ota?.builtAt || '2026-12-27',
           });

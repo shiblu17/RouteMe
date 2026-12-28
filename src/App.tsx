@@ -63,9 +63,12 @@ import { CATEGORIES, TIME_BLOCKS } from './constants';
 import { CATEGORY_LABELS, TAB_LABELS, TIME_BLOCK_LABELS, pickText } from './i18n';
 import {
   cancelNativeAlarm,
+  clearNativeLiveNotification,
+  consumeNativeLaunchTab,
   getActiveNativeAlarm,
   isNativeAlarmSupported,
   listenNativeAlarmTrigger,
+  showNativeLiveNotification,
   stopNativeAlarm,
   syncNativeAlarm,
   testNativeAlarmSound,
@@ -605,9 +608,51 @@ export function App() {
     updateNativeHomeWidget(
       `Tasks: ${doneCount} / ${todayTasks.length}`,
       `Focus today: ${focusMin}m`,
-      nextEnabled ? `Alarm ${nextEnabled.time}` : 'No Alarm',
+      nextEnabled ? `Alarm ${formatClockTime(nextEnabled.time, clockFormat)}` : 'No Alarm',
     );
-  }, [tasks, focusSessions, alarms]);
+
+    // Sync Live Ongoing Status Notification (silent low-priority channel)
+    const nowHHMM = `${String(new Date().getHours()).padStart(2, '0')}:${String(
+      new Date().getMinutes(),
+    ).padStart(2, '0')}`;
+    const nextTask = todayTasks
+      .filter((t) => !t.completed && t.scheduledTime && t.scheduledTime >= nowHHMM)
+      .sort((a, b) => (a.scheduledTime || '').localeCompare(b.scheduledTime || ''))[0];
+    if (nextTask && nextTask.scheduledTime) {
+      showNativeLiveNotification(
+        `Next: ${nextTask.title}`,
+        `${formatClockTime(nextTask.scheduledTime, clockFormat)} • Tasks ${doneCount}/${todayTasks.length} • Focus ${focusMin}m`,
+        true,
+      );
+    } else if (todayTasks.length > 0 && doneCount < todayTasks.length) {
+      showNativeLiveNotification(
+        `RouteMe • ${doneCount}/${todayTasks.length} Done`,
+        `Focus today: ${focusMin}m${nextEnabled ? ` • Alarm ${formatClockTime(nextEnabled.time, clockFormat)}` : ''}`,
+        true,
+      );
+    } else {
+      clearNativeLiveNotification();
+    }
+  }, [tasks, focusSessions, alarms, clockFormat]);
+
+  // Handle interactive Home Screen Widget quick-button launches (Tasks / Focus / AI)
+  useEffect(() => {
+    if (!isNativeAlarmSupported()) return;
+    const checkLaunchTab = async () => {
+      const tab = await consumeNativeLaunchTab();
+      if (tab === 'tasks' || tab === 'focus') {
+        setActiveTab(tab);
+      } else if (tab === 'ai') {
+        setShowAiModal(true);
+      }
+    };
+    checkLaunchTab();
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') checkLaunchTab();
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => document.removeEventListener('visibilitychange', onVisible);
+  }, []);
 
   // Gentle 10 PM nightly reflection reminder when app is open
   useEffect(() => {
