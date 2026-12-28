@@ -47,6 +47,7 @@ import {
   logoutApi,
   pullSyncApi,
   pushSyncApi,
+  setApiAuthToken,
   signupApi,
   type AiChatAction,
   type RemoteAppVersion,
@@ -231,6 +232,8 @@ export function App() {
     () => isNativeAlarmSupported() && !loadOnboardingDone(),
   );
   const skipNextPushRef = useRef(false);
+  const lastSyncedAtRef = useRef<string | null>(null);
+  const dirtyOfflineRef = useRef(false);
 
   // Daily auto-update checker state
   const [installedVersionName, setInstalledVersionName] = useState(APP_VERSION_NAME);
@@ -732,29 +735,71 @@ export function App() {
     ],
   );
 
-  // Initial pull when user already has a saved session token
+  // Keep API auth header in sync for all protected AI endpoints
+  useEffect(() => {
+    setApiAuthToken(authToken);
+  }, [authToken]);
+
+  // Initial pull + foreground visibilitychange pull + online reconnect auto-push
   useEffect(() => {
     if (!authToken) return;
     let cancelled = false;
-    setSyncStatus('syncing');
-    pullSyncApi(authToken)
-      .then((res) => {
-        if (cancelled) return;
-        if (res.data) {
-          applySyncData(res.data);
-          setLastSyncedAt(res.updatedAt);
-        }
-        setSyncStatus('synced');
-      })
-      .catch(() => {
-        if (!cancelled) setSyncStatus('error');
-      });
+
+    const pullLatest = (silent = false) => {
+      if (!silent) setSyncStatus('syncing');
+      pullSyncApi(authToken)
+        .then((res) => {
+          if (cancelled) return;
+          if (res.data) {
+            const remoteMs = res.updatedAt ? new Date(res.updatedAt).getTime() : 0;
+            const localMs = lastSyncedAtRef.current ? new Date(lastSyncedAtRef.current).getTime() : 0;
+            if (!lastSyncedAtRef.current || remoteMs > localMs) {
+              applySyncData(res.data);
+              lastSyncedAtRef.current = res.updatedAt;
+              setLastSyncedAt(res.updatedAt);
+            }
+          }
+          setSyncStatus('synced');
+        })
+        .catch(() => {
+          if (!cancelled && !silent) setSyncStatus('error');
+        });
+    };
+
+    pullLatest(false);
+
+    const onVisible = () => {
+      if (document.visibilityState === 'visible' && !dirtyOfflineRef.current) {
+        pullLatest(true);
+      }
+    };
+    const onOnline = () => {
+      if (dirtyOfflineRef.current) {
+        setSyncStatus('syncing');
+        pushSyncApi(authToken, currentSyncData, lastSyncedAtRef.current)
+          .then((res) => {
+            dirtyOfflineRef.current = false;
+            lastSyncedAtRef.current = res.updatedAt;
+            setLastSyncedAt(res.updatedAt);
+            setSyncStatus('synced');
+          })
+          .catch(() => setSyncStatus('error'));
+      } else {
+        pullLatest(true);
+      }
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    window.addEventListener('online', onOnline);
+
     return () => {
       cancelled = true;
+      document.removeEventListener('visibilitychange', onVisible);
+      window.removeEventListener('online', onOnline);
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [authToken, applySyncData]);
 
-  // Debounced background push when signed in and data changes
+  // Debounced background push with 409 conflict guard
   useEffect(() => {
     if (!authToken) return;
     if (skipNextPushRef.current) {
@@ -762,17 +807,41 @@ export function App() {
       return;
     }
     const timer = window.setTimeout(() => {
+      if (!navigator.onLine) {
+        dirtyOfflineRef.current = true;
+        setSyncStatus('error');
+        return;
+      }
       setSyncStatus('syncing');
-      pushSyncApi(authToken, currentSyncData)
+      pushSyncApi(authToken, currentSyncData, lastSyncedAtRef.current)
         .then((res) => {
+          dirtyOfflineRef.current = false;
+          lastSyncedAtRef.current = res.updatedAt;
           setLastSyncedAt(res.updatedAt);
           setSyncStatus('synced');
         })
-        .catch(() => {
-          setSyncStatus('error');
+        .catch((err: { status?: number; data?: { data?: SyncData; updatedAt?: string } }) => {
+          if (err?.status === 409 && err.data?.data) {
+            dirtyOfflineRef.current = false;
+            applySyncData(err.data.data);
+            lastSyncedAtRef.current = err.data.updatedAt ?? null;
+            setLastSyncedAt(err.data.updatedAt ?? null);
+            setSyncStatus('synced');
+            showToast(
+              pickText(
+                locale,
+                'ক্লাউডে নতুন আপডেট পাওয়া গেছে — নিরাপদে সিঙ্ক করা হয়েছে!',
+                'Newer cloud update found — synced safely!',
+              ),
+            );
+          } else {
+            dirtyOfflineRef.current = true;
+            setSyncStatus('error');
+          }
         });
     }, 1400);
     return () => window.clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [authToken, currentSyncData]);
 
   const handleLogin = async (email: string, password: string) => {
@@ -1798,8 +1867,15 @@ export function App() {
     return (
       <AppLockGate
         expectedHash={appPinHash}
+        userEmail={authUser?.email}
         locale={locale}
         onUnlock={() => setPinUnlocked(true)}
+        onResetPin={() => {
+          saveAppPinHash(null);
+          setAppPinHash(null);
+          setPinUnlocked(true);
+          showToast(pickText(locale, 'PIN রিসেট হয়েছে', 'PIN has been reset'));
+        }}
       />
     );
   }

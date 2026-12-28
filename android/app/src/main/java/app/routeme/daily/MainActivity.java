@@ -1,14 +1,10 @@
 package app.routeme.daily;
 
 import android.os.Bundle;
-import android.view.View;
 import android.view.WindowManager;
 import android.webkit.WebView;
-import androidx.activity.EdgeToEdge;
 import androidx.activity.OnBackPressedCallback;
-import androidx.core.graphics.Insets;
-import androidx.core.view.ViewCompat;
-import androidx.core.view.WindowInsetsCompat;
+import androidx.core.view.WindowCompat;
 import com.getcapacitor.BridgeActivity;
 
 public class MainActivity extends BridgeActivity {
@@ -19,11 +15,14 @@ public class MainActivity extends BridgeActivity {
     protected void onCreate(Bundle savedInstanceState) {
         registerPlugin(RouteMeAlarmPlugin.class);
         super.onCreate(savedInstanceState);
-        EdgeToEdge.enable(this);
+
+        // Let Android handle system bars & soft keyboard resize cleanly ONCE (no Edge-to-Edge double IME padding!)
+        WindowCompat.setDecorFitsSystemWindows(getWindow(), true);
         getWindow().setSoftInputMode(
             WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
                 | WindowManager.LayoutParams.SOFT_INPUT_STATE_HIDDEN
         );
+
         AlarmReceiver.ensureChannel(this);
 
         // Ensure WebView reliably receives focus & soft keyboard events on all Android versions
@@ -31,23 +30,6 @@ public class MainActivity extends BridgeActivity {
             WebView webView = getBridge().getWebView();
             webView.setFocusable(true);
             webView.setFocusableInTouchMode(true);
-        }
-
-        // Apply IME + system bar insets properly under Edge-to-Edge so the keyboard never covers inputs
-        View contentView = findViewById(android.R.id.content);
-        if (contentView != null) {
-            ViewCompat.setOnApplyWindowInsetsListener(contentView, (v, insets) -> {
-                Insets systemAndIme = insets.getInsets(
-                    WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.ime()
-                );
-                v.setPadding(
-                    systemAndIme.left,
-                    systemAndIme.top,
-                    systemAndIme.right,
-                    systemAndIme.bottom
-                );
-                return insets;
-            });
         }
 
         // Block hardware/gesture Back button completely while Strict Focus Lock is active

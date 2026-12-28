@@ -149,6 +149,11 @@ export function clearUserDataStorage(): void {
     localStorage.removeItem(EXAMS_KEY);
     localStorage.removeItem(CLASS_ROUTINE_KEY);
     localStorage.removeItem(CLASS_CONFIRMATIONS_KEY);
+    localStorage.removeItem('routeme.ai.history.v1');
+    localStorage.removeItem('routeme.focus.lockEndAt');
+    localStorage.removeItem('routeme.focus.lockDurationSec');
+    localStorage.removeItem('routeme.clockDriftSec');
+    localStorage.removeItem(APP_PIN_HASH_KEY);
   } catch {
     // Ignore storage errors
   }

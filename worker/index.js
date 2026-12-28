@@ -333,16 +333,16 @@ export default {
 
           const origin = url.origin;
           return json({
-            versionCode: 14,
-            versionName: '2.4',
+            versionCode: 15,
+            versionName: '2.5',
             downloadUrl:
               'https://github.com/shiblu17/RouteMe/releases/latest/download/RouteMe.apk',
             webHash: ota?.webHash || null,
             webBundleSize: ota?.size || null,
             webBundleUrl: ota?.webHash ? `${origin}/ota/bundle.zip?v=${ota.webHash}` : null,
             notes: {
-              bn: 'v2.4: Android ফোনে কীবোর্ড না ওঠা/ইনপুট ঢেকে যাওয়া সমস্যার স্থায়ী সমাধান (Edge-to-Edge IME Insets + adjustResize)।',
-              en: 'v2.4: Fixed Android soft keyboard visibility and resize under Edge-to-Edge (adjustResize + IME insets).',
+              bn: 'v2.5: কীবোর্ড ডাবল-প্যাডিং/স্ক্রিন ছোট হয়ে যাওয়ার সমস্যা ফিক্স + ক্লাউড সিঙ্ক ওভাররাইট গার্ড + PIN রিসেট + AI নিরাপত্তা।',
+              en: 'v2.5: Fixed keyboard double-padding bug + cloud sync conflict guard + forgot PIN reset + AI endpoint auth.',
             },
             updatedAt: ota?.builtAt || '2026-12-27',
           });
@@ -482,7 +482,7 @@ export default {
           });
         }
 
-        // PUT /api/sync
+        // PUT /api/sync (with optimistic conflict protection via baseUpdatedAt)
         if (url.pathname === '/api/sync' && request.method === 'PUT') {
           const session = await getSessionUser(request, env);
           if (!session) return json({ error: 'Unauthorized' }, 401);
@@ -490,6 +490,28 @@ export default {
           const body = await request.json().catch(() => null);
           if (!body || typeof body.data !== 'object' || body.data === null) {
             return json({ error: 'Invalid sync payload.' }, 400);
+          }
+
+          if (typeof body.baseUpdatedAt === 'string' && body.baseUpdatedAt) {
+            const existing = await env.DB.prepare(
+              'SELECT data_json, updated_at FROM user_data WHERE user_id = ?',
+            )
+              .bind(session.user.id)
+              .first();
+            if (
+              existing &&
+              existing.updated_at &&
+              new Date(existing.updated_at).getTime() > new Date(body.baseUpdatedAt).getTime() + 500
+            ) {
+              return json(
+                {
+                  error: 'conflict',
+                  data: JSON.parse(existing.data_json),
+                  updatedAt: existing.updated_at,
+                },
+                409,
+              );
+            }
           }
 
           const updatedAt = new Date().toISOString();
@@ -504,6 +526,19 @@ export default {
             .run();
 
           return json({ ok: true, updatedAt });
+        }
+
+        // Auth guard for ALL AI endpoints (protects Gemini / OpenRouter / Workers AI quota)
+        if (
+          request.method === 'POST' &&
+          (url.pathname.startsWith('/api/ai/') ||
+            url.pathname.startsWith('/api/voice/') ||
+            url.pathname.startsWith('/api/study/'))
+        ) {
+          const aiSession = await getSessionUser(request, env);
+          if (!aiSession) {
+            return json({ error: 'Unauthorized: Please sign in to use AI features.' }, 401);
+          }
         }
 
         // POST /api/study/generate-quiz (Cloudflare Workers AI with optional Gemini fallback)

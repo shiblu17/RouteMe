@@ -10,13 +10,20 @@ interface AuthResponse {
   user: AuthUser;
 }
 
+let currentApiToken: string | null = null;
+
+export function setApiAuthToken(token: string | null): void {
+  currentApiToken = token;
+}
+
 async function apiFetch<T>(path: string, opts: RequestInit = {}, token?: string | null): Promise<T> {
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
     ...((opts.headers as Record<string, string>) || {}),
   };
-  if (token) {
-    headers.Authorization = `Bearer ${token}`;
+  const resolvedToken = token ?? currentApiToken;
+  if (resolvedToken) {
+    headers.Authorization = `Bearer ${resolvedToken}`;
   }
 
   const res = await fetch(`${API_BASE}${path}`, {
@@ -26,7 +33,13 @@ async function apiFetch<T>(path: string, opts: RequestInit = {}, token?: string 
 
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
-    throw new Error(data?.error || `Request failed (${res.status})`);
+    const err = new Error(data?.error || `Request failed (${res.status})`) as Error & {
+      status?: number;
+      data?: unknown;
+    };
+    err.status = res.status;
+    err.data = data;
+    throw err;
   }
   return data as T;
 }
@@ -64,12 +77,13 @@ export function pullSyncApi(token: string): Promise<{ data: SyncData | null; upd
 export function pushSyncApi(
   token: string,
   data: SyncData,
+  baseUpdatedAt?: string | null,
 ): Promise<{ ok: boolean; updatedAt: string }> {
   return apiFetch<{ ok: boolean; updatedAt: string }>(
     '/api/sync',
     {
       method: 'PUT',
-      body: JSON.stringify({ data }),
+      body: JSON.stringify({ data, baseUpdatedAt: baseUpdatedAt || undefined }),
     },
     token,
   );
