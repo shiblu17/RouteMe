@@ -385,22 +385,3 @@ export function breakdownTaskApi(payload: {
     body: JSON.stringify(payload),
   });
 }
-
-export interface ParsedRoutineClass {
-  dayOfWeek: number;
-  subject: string;
-  teacher: string;
-  room?: string;
-  startTime: string;
-  endTime: string;
-}
-
-export function parseClassRoutineApi(payload: {
-  attachment: AiAttachment;
-  locale: 'bn' | 'en';
-}): Promise<{ classes: ParsedRoutineClass[]; provider: string; message?: string }> {
-  return apiFetch('/api/study/parse-routine', {
-    method: 'POST',
-    body: JSON.stringify(payload),
-  });
-}

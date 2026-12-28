@@ -2,8 +2,10 @@ import {
   CalendarCheck2,
   Check,
   GraduationCap,
+  Pencil,
   Plus,
   Trash2,
+  X,
 } from 'lucide-react';
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { pickText } from '../i18n';
@@ -28,6 +30,7 @@ interface ClassRoutineCardProps {
   classRoutine: ClassRoutineItem[];
   classConfirmations: ClassConfirmation[];
   onAddRoutineItems: (items: Omit<ClassRoutineItem, 'id'>[]) => void;
+  onUpdateRoutineItem: (id: string, patch: Partial<Omit<ClassRoutineItem, 'id'>>) => void;
   onDeleteRoutineItem: (id: string) => void;
   onConfirmClassesForDate: (date: string, confirmed: ConfirmedClassInput[]) => void;
 }
@@ -38,6 +41,7 @@ export function ClassRoutineCard({
   classRoutine,
   classConfirmations,
   onAddRoutineItems,
+  onUpdateRoutineItem,
   onDeleteRoutineItem,
   onConfirmClassesForDate,
 }: ClassRoutineCardProps) {
@@ -60,8 +64,38 @@ export function ClassRoutineCard({
   const [startTime, setStartTime] = useState('09:00');
   const [endTime, setEndTime] = useState('10:00');
 
-  // Weekly view day tab
+  // Weekly view day tab & inline edit state
   const [viewDay, setViewDay] = useState<number>(() => new Date().getDay());
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editSubject, setEditSubject] = useState('');
+  const [editTeacher, setEditTeacher] = useState('');
+  const [editRoom, setEditRoom] = useState('');
+  const [editStart, setEditStart] = useState('09:00');
+  const [editEnd, setEditEnd] = useState('10:00');
+
+  const startEditingClass = (c: ClassRoutineItem) => {
+    setEditingId(c.id);
+    setEditSubject(c.subject);
+    setEditTeacher(c.teacher);
+    setEditRoom(c.room || '');
+    setEditStart(c.startTime);
+    setEditEnd(c.endTime);
+  };
+
+  const saveEditingClass = () => {
+    if (!editingId || !editSubject.trim() || !editTeacher.trim()) {
+      setEditingId(null);
+      return;
+    }
+    onUpdateRoutineItem(editingId, {
+      subject: editSubject.trim(),
+      teacher: editTeacher.trim(),
+      room: editRoom.trim() || undefined,
+      startTime: editStart || '09:00',
+      endTime: editEnd || '10:00',
+    });
+    setEditingId(null);
+  };
 
   const confirmDow = useMemo(() => {
     const [y, m, d] = confirmDate.split('-').map(Number);
@@ -376,33 +410,108 @@ export function ClassRoutineCard({
             </p>
           ) : (
             <div className="space-y-1">
-              {viewDayClasses.map((c) => (
-                <div
-                  key={c.id}
-                  className="flex items-center justify-between gap-2 rounded-lg border px-2.5 py-1.5 text-[11px]"
-                  style={{ backgroundColor: 'var(--rm-paper)', borderColor: 'var(--rm-line)' }}
-                >
-                  <div className="min-w-0 truncate">
-                    <span className="font-mono-num font-bold" style={{ color: 'var(--rm-brand)' }}>
-                      {formatClockTime(c.startTime, clockFormat)}–{formatClockTime(c.endTime, clockFormat)}
-                    </span>{' '}
-                    <span className="font-semibold">{c.subject}</span>{' '}
-                    <span style={{ color: 'var(--rm-muted)' }}>
-                      — {c.teacher}
-                      {c.room ? ` (${c.room})` : ''}
-                    </span>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => onDeleteRoutineItem(c.id)}
-                    aria-label="Delete class"
-                    className="shrink-0 opacity-55 hover:opacity-100"
-                    style={{ color: 'var(--rm-brand)' }}
+              {viewDayClasses.map((c) =>
+                editingId === c.id ? (
+                  <div
+                    key={c.id}
+                    className="space-y-1.5 rounded-xl border p-2.5 text-[11px]"
+                    style={{ backgroundColor: 'var(--rm-paper)', borderColor: 'var(--rm-brand)' }}
                   >
-                    <Trash2 className="h-3 w-3" />
-                  </button>
-                </div>
-              ))}
+                    <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-3">
+                      <input
+                        type="text"
+                        value={editSubject}
+                        onChange={(e) => setEditSubject(e.target.value)}
+                        placeholder={pickText(locale, 'বিষয়', 'Subject')}
+                        className="rm-input rounded-lg px-2 py-1 text-[11px]"
+                      />
+                      <input
+                        type="text"
+                        value={editTeacher}
+                        onChange={(e) => setEditTeacher(e.target.value)}
+                        placeholder={pickText(locale, 'স্যারের নাম', 'Teacher')}
+                        className="rm-input rounded-lg px-2 py-1 text-[11px]"
+                      />
+                      <input
+                        type="text"
+                        value={editRoom}
+                        onChange={(e) => setEditRoom(e.target.value)}
+                        placeholder={pickText(locale, 'রুম', 'Room')}
+                        className="rm-input rounded-lg px-2 py-1 text-[11px]"
+                      />
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <input
+                        type="time"
+                        value={editStart}
+                        onChange={(e) => setEditStart(e.target.value)}
+                        className="rm-input font-mono-num rounded-lg px-1.5 py-1 text-[10px]"
+                      />
+                      <span>→</span>
+                      <input
+                        type="time"
+                        value={editEnd}
+                        onChange={(e) => setEditEnd(e.target.value)}
+                        className="rm-input font-mono-num rounded-lg px-1.5 py-1 text-[10px]"
+                      />
+                      <div className="ml-auto flex gap-1">
+                        <button
+                          type="button"
+                          onClick={() => setEditingId(null)}
+                          className="rm-btn-secondary rounded-lg px-2 py-1 text-[10px]"
+                        >
+                          <X className="h-3 w-3" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={saveEditingClass}
+                          className="rm-btn-primary inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[10px] font-bold"
+                        >
+                          <Check className="h-3 w-3" />
+                          {pickText(locale, 'সেভ', 'Save')}
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                ) : (
+                  <div
+                    key={c.id}
+                    className="flex items-center justify-between gap-2 rounded-lg border px-2.5 py-1.5 text-[11px]"
+                    style={{ backgroundColor: 'var(--rm-paper)', borderColor: 'var(--rm-line)' }}
+                  >
+                    <div className="min-w-0 truncate">
+                      <span className="font-mono-num font-bold" style={{ color: 'var(--rm-brand)' }}>
+                        {formatClockTime(c.startTime, clockFormat)}–{formatClockTime(c.endTime, clockFormat)}
+                      </span>{' '}
+                      <span className="font-semibold">{c.subject}</span>{' '}
+                      <span style={{ color: 'var(--rm-muted)' }}>
+                        — {c.teacher}
+                        {c.room ? ` (${c.room})` : ''}
+                      </span>
+                    </div>
+                    <div className="flex shrink-0 items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => startEditingClass(c)}
+                        aria-label="Edit class"
+                        className="opacity-55 hover:opacity-100"
+                        style={{ color: 'var(--rm-muted)' }}
+                      >
+                        <Pencil className="h-3 w-3" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onDeleteRoutineItem(c.id)}
+                        aria-label="Delete class"
+                        className="opacity-55 hover:opacity-100"
+                        style={{ color: 'var(--rm-brand)' }}
+                      >
+                        <Trash2 className="h-3 w-3" />
+                      </button>
+                    </div>
+                  </div>
+                ),
+              )}
             </div>
           )}
         </div>

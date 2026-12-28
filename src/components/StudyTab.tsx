@@ -53,6 +53,7 @@ interface StudyTabProps {
   onStepExamChapter: (id: string, delta: number) => void;
   onDeleteExam: (id: string) => void;
   onAddClassRoutineItems: (items: Omit<ClassRoutineItem, 'id'>[]) => void;
+  onUpdateClassRoutineItem: (id: string, patch: Partial<Omit<ClassRoutineItem, 'id'>>) => void;
   onDeleteClassRoutineItem: (id: string) => void;
   onConfirmClassesForDate: (
     date: string,
@@ -86,6 +87,7 @@ export function StudyTab({
   onStepExamChapter,
   onDeleteExam,
   onAddClassRoutineItems,
+  onUpdateClassRoutineItem,
   onDeleteClassRoutineItem,
   onConfirmClassesForDate,
 }: StudyTabProps) {
@@ -205,6 +207,7 @@ export function StudyTab({
         classRoutine={classRoutine}
         classConfirmations={classConfirmations}
         onAddRoutineItems={onAddClassRoutineItems}
+        onUpdateRoutineItem={onUpdateClassRoutineItem}
         onDeleteRoutineItem={onDeleteClassRoutineItem}
         onConfirmClassesForDate={onConfirmClassesForDate}
       />

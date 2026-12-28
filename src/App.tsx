@@ -1540,6 +1540,14 @@ export function App() {
     setClassRoutine((prev) => prev.filter((it) => it.id !== id));
   };
 
+  const handleUpdateClassRoutineItem = (
+    id: string,
+    patch: Partial<Omit<ClassRoutineItem, 'id'>>,
+  ) => {
+    setClassRoutine((prev) => prev.map((it) => (it.id === id ? { ...it, ...patch } : it)));
+    showToast(pickText(locale, 'ক্লাস আপডেট হয়েছে', 'Class updated'));
+  };
+
   const handleConfirmClassesForDate = (
     date: string,
     confirmed: {
@@ -2017,6 +2025,7 @@ export function App() {
                   habits={habits}
                   focusSessions={focusSessions}
                   exams={exams}
+                  classRoutine={classRoutine}
                   classConfirmations={classConfirmations}
                   onSelectDateAndOpenTimeline={(dateKey) => {
                     setSelectedDate(dateKey);
@@ -2395,6 +2404,7 @@ export function App() {
               onStepExamChapter={handleStepExamChapter}
               onDeleteExam={handleDeleteExam}
               onAddClassRoutineItems={handleAddClassRoutineItems}
+              onUpdateClassRoutineItem={handleUpdateClassRoutineItem}
               onDeleteClassRoutineItem={handleDeleteClassRoutineItem}
               onConfirmClassesForDate={handleConfirmClassesForDate}
             />

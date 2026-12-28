@@ -4,6 +4,7 @@ import { pickText } from '../i18n';
 import { getLocalDateKey, toLocalDateKeyFromIso } from '../timeUtils';
 import type {
   ClassConfirmation,
+  ClassRoutineItem,
   ExamCountdown,
   FocusSession,
   Habit,
@@ -21,6 +22,7 @@ interface MonthlyTimelineViewProps {
   habits: Habit[];
   focusSessions: FocusSession[];
   exams: ExamCountdown[];
+  classRoutine?: ClassRoutineItem[];
   classConfirmations: ClassConfirmation[];
   onSelectDateAndOpenTimeline: (dateKey: string) => void;
 }
@@ -32,6 +34,7 @@ export function MonthlyTimelineView({
   habits,
   focusSessions,
   exams,
+  classRoutine = [],
   classConfirmations,
   onSelectDateAndOpenTimeline,
 }: MonthlyTimelineViewProps) {
@@ -82,6 +85,7 @@ export function MonthlyTimelineView({
       tasksTotal: number;
       tasksDone: number;
       classCount: number;
+      routineCount: number;
       habitDoneCount: number;
       focusMin: number;
       hasExam: boolean;
@@ -98,6 +102,8 @@ export function MonthlyTimelineView({
       );
       const tasksDone = dayTasks.filter((t) => t.completed).length;
       const classCount = classConfirmations.filter((cf) => cf.date === dateKey).length;
+      const cellDow = new Date(viewYear, viewMonth, d).getDay();
+      const routineCount = classRoutine.filter((cr) => cr.dayOfWeek === cellDow).length;
       const habitDoneCount = habits.filter((h) =>
         h.completedDates && h.completedDates.length > 0
           ? h.completedDates.includes(dateKey)
@@ -114,13 +120,14 @@ export function MonthlyTimelineView({
         tasksTotal: dayTasks.length,
         tasksDone,
         classCount,
+        routineCount,
         habitDoneCount,
         focusMin,
         hasExam,
       });
     }
     return cells;
-  }, [firstDayDow, daysInMonth, monthPrefix, tasks, classConfirmations, habits, focusSessions, exams]);
+  }, [firstDayDow, daysInMonth, monthPrefix, tasks, classConfirmations, classRoutine, habits, focusSessions, exams, viewYear, viewMonth]);
 
   const monthTotals = useMemo(() => {
     const realCells = dayCells.filter((c): c is NonNullable<typeof c> => Boolean(c));
@@ -269,11 +276,18 @@ export function MonthlyTimelineView({
                     title={`Tasks: ${cell.tasksDone}/${cell.tasksTotal}`}
                   />
                 )}
-                {cell.classCount > 0 && (
+                {(cell.classCount > 0 || cell.routineCount > 0) && (
                   <span
                     className="h-1.5 w-1.5 rounded-full"
-                    style={{ backgroundColor: 'var(--rm-ochre)' }}
-                    title={`Classes: ${cell.classCount}`}
+                    style={{
+                      backgroundColor: 'var(--rm-ochre)',
+                      opacity: cell.classCount > 0 ? 1 : 0.4,
+                    }}
+                    title={
+                      cell.classCount > 0
+                        ? `Confirmed classes: ${cell.classCount}`
+                        : `Scheduled routine: ${cell.routineCount}`
+                    }
                   />
                 )}
                 {cell.focusMin > 0 && (

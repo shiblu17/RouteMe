@@ -572,7 +572,7 @@ Return ONLY valid JSON object:
                 {
                   method: 'POST',
                   headers: { 'Content-Type': 'application/json' },
-                  signal: AbortSignal.timeout(8000),
+                  signal: AbortSignal.timeout(4500),
                   body: JSON.stringify({
                     contents: [{ parts: [{ text: prompt }] }],
                     generationConfig: {
@@ -933,7 +933,7 @@ Allowed action types:
                 {
                   method: 'POST',
                   headers: { 'Content-Type': 'application/json' },
-                  signal: AbortSignal.timeout(pdfBase64 ? 15000 : 9000),
+                  signal: AbortSignal.timeout(pdfBase64 ? 10000 : 4500),
                   body: JSON.stringify({
                     systemInstruction: { parts: [{ text: sysPrompt }] },
                     contents: gContents,
@@ -1458,7 +1458,7 @@ Return ONLY valid JSON:
                 {
                   method: 'POST',
                   headers: { 'Content-Type': 'application/json' },
-                  signal: AbortSignal.timeout(8000),
+                  signal: AbortSignal.timeout(4500),
                   body: JSON.stringify({
                     contents: [{ parts: [{ text: prompt }] }],
                     generationConfig: {
@@ -1737,7 +1737,7 @@ Return ONLY valid JSON:
                 {
                   method: 'POST',
                   headers: { 'Content-Type': 'application/json' },
-                  signal: AbortSignal.timeout(7000),
+                  signal: AbortSignal.timeout(4500),
                   body: JSON.stringify({
                     contents: [{ parts: [{ text: prompt }] }],
                     generationConfig: {
@@ -1832,268 +1832,6 @@ Return ONLY valid JSON:
           }
 
           return json({ subtasks: clean, provider });
-        }
-
-        // POST /api/study/parse-routine (parse weekly class routine from image, PDF, or text)
-        if (url.pathname === '/api/study/parse-routine' && request.method === 'POST') {
-          const body = await request.json().catch(() => null);
-          const attachment =
-            body?.attachment && typeof body.attachment === 'object' ? body.attachment : null;
-          const locale = body?.locale === 'en' ? 'en' : 'bn';
-          if (!attachment || typeof attachment.data !== 'string' || !attachment.data.trim()) {
-            return json({ error: 'Routine attachment is required.' }, 400);
-          }
-
-          const imageBase64 = attachment.kind === 'image' ? attachment.data : null;
-          const imageMime =
-            typeof attachment.mimeType === 'string' ? attachment.mimeType : 'image/jpeg';
-          const pdfBase64 = attachment.kind === 'pdf' ? attachment.data : null;
-          const attachedText =
-            attachment.kind === 'text'
-              ? attachment.data.slice(0, 6000)
-              : typeof attachment.fallbackText === 'string'
-                ? attachment.fallbackText.slice(0, 6000)
-                : '';
-
-          if (pdfBase64 && pdfBase64.length > 2_900_000) {
-            return json({ error: 'PDF file must be under 2 MB.' }, 400);
-          }
-
-          const sysPrompt = `You are a strict weekly class routine parser supporting BOTH Bengali and English tables.
-Extract EVERY single class row from the attached schedule (even if there are 30+ rows).
-IMPORTANT RULES:
-1. dayOfWeek mapping: 0=Sunday/রবিবার, 1=Monday/সোমবার, 2=Tuesday/মঙ্গলবার, 3=Wednesday/বুধবার, 4=Thursday/বৃহস্পতিবার, 5=Friday/শুক্র, 6=Saturday/শনি.
-2. MERGED DAY CELLS (rowspan): If a day cell (like "রবিবার", "সোমবার", "মঙ্গলবার", "বুধবার", "বৃহস্পতিবার") spans multiple rows visually, apply that dayOfWeek to EVERY row inside that group until the next day appears!
-3. BENGALI DIGITS & 24H TIME: Convert Bengali digits to ASCII (৯:২৫→09:25, ১০:২০→10:20, ১১:১৫→11:15, ১২:১০→12:10). For afternoon class times 1:00–7:59 (e.g. ২:০০→14:00, ২:৫০→14:50, ৩:৪০→15:40, ৪:২৫→16:25), convert to 24-hour format!
-4. COURSE CODES: Keep Bengali course codes (e.g. "কোর্স ৩০৮" or "308") as subject and full teacher name as teacher.
-Return ONLY valid JSON:
-{"classes":[{"dayOfWeek":0,"subject":"...","teacher":"...","room":"","startTime":"09:25","endTime":"10:15"}]}`;
-
-          const parseDayOfWeek = (val) => {
-            if (typeof val === 'number' && val >= 0 && val <= 6) return Math.floor(val);
-            const s = bnToAsciiDigits(String(val ?? '')).trim().toLowerCase();
-            if (/^[0-6]$/.test(s)) return Number(s);
-            if (/sun|রবি/.test(s)) return 0;
-            if (/mon|সোম/.test(s)) return 1;
-            if (/tue|মঙ্গল/.test(s)) return 2;
-            if (/wed|বুধ/.test(s)) return 3;
-            if (/thu|বৃহ/.test(s)) return 4;
-            if (/fri|শুক্র/.test(s)) return 5;
-            if (/sat|শনি/.test(s)) return 6;
-            return -1;
-          };
-
-          const normalizeRoutineTime = (val, fallback) => {
-            const raw = bnToAsciiDigits(String(val ?? '')).replace(/[–—]/g, '-').trim();
-            const m = raw.match(/(\d{1,2})\s*[:.]\s*(\d{2})/);
-            if (!m) return fallback;
-            let h = parseInt(m[1], 10);
-            const min = parseInt(m[2], 10);
-            if (h < 0 || h > 23 || min < 0 || min > 59) return fallback;
-            // University daytime routine heuristic: 01:00–07:59 without 'am' is afternoon (13:00–19:59)
-            if (h >= 1 && h <= 7 && !/am/i.test(raw)) h += 12;
-            return `${String(h).padStart(2, '0')}:${String(min).padStart(2, '0')}`;
-          };
-
-          const normalizeClasses = (arr) => {
-            if (!Array.isArray(arr)) return [];
-            return arr
-              .map((c) => {
-                const dow = parseDayOfWeek(c?.dayOfWeek ?? c?.day);
-                const rawSubj = String(c?.subject ?? c?.course ?? c?.name ?? '').trim();
-                const subject = /^\d{2,4}$/.test(bnToAsciiDigits(rawSubj))
-                  ? `${locale === 'en' ? 'Course' : 'কোর্স'} ${rawSubj}`
-                  : rawSubj;
-                const teacher =
-                  String(c?.teacher ?? c?.instructor ?? c?.faculty ?? '').trim() ||
-                  (locale === 'en' ? 'TBA' : 'নির্ধারিত নয়');
-                const startTime = normalizeRoutineTime(c?.startTime, '09:00');
-                const endTime = normalizeRoutineTime(c?.endTime, '10:00');
-                if (!subject || dow < 0 || dow > 6) return null;
-                return {
-                  dayOfWeek: dow,
-                  subject,
-                  teacher,
-                  room: c?.room ? String(c.room).trim() : undefined,
-                  startTime,
-                  endTime,
-                };
-              })
-              .filter(Boolean)
-              .slice(0, 60);
-          };
-
-          let classes = [];
-          let provider = 'none';
-          const diag = [];
-
-          // 1) Try Gemini 3.8 Flash (supports PDF, image, and text)
-          if (env.GEMINI_API_KEY) {
-            try {
-              const userParts = [{ text: attachedText || 'Extract the full weekly class routine as JSON.' }];
-              if (imageBase64) {
-                userParts.push({ inlineData: { mimeType: imageMime, data: imageBase64 } });
-              } else if (pdfBase64) {
-                userParts.push({ inlineData: { mimeType: 'application/pdf', data: pdfBase64 } });
-              }
-              const gRes = await fetch(
-                `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent?key=${env.GEMINI_API_KEY}`,
-                {
-                  method: 'POST',
-                  headers: { 'Content-Type': 'application/json' },
-                  signal: AbortSignal.timeout(pdfBase64 ? 9000 : 6000),
-                  body: JSON.stringify({
-                    systemInstruction: { parts: [{ text: sysPrompt }] },
-                    contents: [{ role: 'user', parts: userParts }],
-                    generationConfig: {
-                      responseMimeType: 'application/json',
-                      temperature: 0.1,
-                      thinkingConfig: { thinkingBudget: 0 },
-                    },
-                  }),
-                },
-              );
-              if (gRes.ok) {
-                const gData = await gRes.json();
-                const parsed = extractJsonValue(
-                  gData?.candidates?.[0]?.content?.parts?.[0]?.text || '',
-                );
-                const norm = normalizeClasses(Array.isArray(parsed?.classes) ? parsed.classes : parsed);
-                if (norm.length > 0) {
-                  classes = norm;
-                  provider = 'gemini';
-                } else {
-                  diag.push('gemini:empty');
-                }
-              } else {
-                diag.push(`gemini:${gRes.status}`);
-              }
-            } catch (e) {
-              diag.push(`gemini:err:${String(e?.name || 'fail')}`);
-            }
-          }
-
-          // 2) If PDF and Gemini busy, return honest fallback notice
-          if (classes.length === 0 && pdfBase64 && !attachedText) {
-            return json({
-              classes: [],
-              provider: 'pdf-busy-fallback',
-              diag,
-              message:
-                locale === 'en'
-                  ? 'Gemini PDF reader is temporarily busy. Please upload a screenshot/photo of the routine or use manual add.'
-                  : 'এই মুহূর্তে PDF পড়ার জন্য Gemini ব্যস্ত আছে। অনুগ্রহ করে রুটিনের স্ক্রিনশট/ছবি দিন অথবা ম্যানুয়ালি যোগ করুন।',
-            });
-          }
-
-          // 3) OpenRouter :free Vision/Text fallback (jsonMode: false for vision compatibility!)
-          if (classes.length === 0 && env.OPENROUTER_API_KEY) {
-            const orUserContent = imageBase64
-              ? [
-                  {
-                    type: 'text',
-                    text: 'Extract EVERY single class row from this routine image as valid JSON {"classes":[...]}. Include merged day rows and convert Bengali digits to ASCII 24-hour times.',
-                  },
-                  {
-                    type: 'image_url',
-                    image_url: { url: `data:${imageMime};base64,${imageBase64}` },
-                  },
-                ]
-              : attachedText || 'Extract the class routine.';
-            const orRes = await callOpenRouter(
-              env,
-              [
-                { role: 'system', content: sysPrompt },
-                { role: 'user', content: orUserContent },
-              ],
-              { jsonMode: !imageBase64, maxTokens: 3200, timeoutMs: 8000 },
-            );
-            if (orRes) {
-              const parsed = extractJsonValue(orRes.text);
-              const norm = normalizeClasses(Array.isArray(parsed?.classes) ? parsed.classes : parsed);
-              if (norm.length > 0) {
-                classes = norm;
-                provider = `openrouter:${orRes.model.split('/').pop()?.replace(':free', '')}`;
-              } else {
-                diag.push(`openrouter:empty:${orRes.text.length}`);
-              }
-            } else {
-              diag.push('openrouter:null');
-            }
-          }
-
-          // 4) Cloudflare Workers AI Vision + Llama fallback
-          let visionText = '';
-          if (classes.length === 0 && imageBase64 && env.AI) {
-            try {
-              const binaryStr = atob(imageBase64);
-              const imgBytes = new Uint8Array(binaryStr.length);
-              for (let i = 0; i < binaryStr.length; i++) {
-                imgBytes[i] = binaryStr.charCodeAt(i);
-              }
-              const vRes = await env.AI.run('@cf/meta/llama-3.2-11b-vision-instruct', {
-                image: Array.from(imgBytes),
-                prompt:
-                  'Transcribe EVERY row of this class routine table accurately (day name including merged rows, time range, course code/subject, teacher full name). Keep original Bengali/English text.',
-                max_tokens: 1600,
-              });
-              visionText = String(vRes?.response ?? vRes?.description ?? '').trim();
-              diag.push(`cf-vision:${visionText.length}`);
-            } catch (e) {
-              diag.push(`cf-vision:err:${String(e?.message || 'fail').slice(0, 40)}`);
-            }
-          }
-
-          if (classes.length === 0 && env.AI && (attachedText || visionText)) {
-            const cfModels = [
-              '@cf/meta/llama-3.3-70b-instruct-fp8-fast',
-              '@cf/meta/llama-3.1-8b-instruct-fast',
-            ];
-            for (const model of cfModels) {
-              try {
-                const aiRes = await env.AI.run(model, {
-                  messages: [
-                    { role: 'system', content: sysPrompt },
-                    { role: 'user', content: `${attachedText}\n${visionText}`.trim() },
-                  ],
-                  response_format: { type: 'json_object' },
-                  temperature: 0.1,
-                  max_tokens: 2800,
-                });
-                const parsed = extractJsonValue(aiRes?.response ?? aiRes);
-                const norm = normalizeClasses(
-                  Array.isArray(parsed?.classes) ? parsed.classes : parsed,
-                );
-                if (norm.length > 0) {
-                  classes = norm;
-                  provider = model.includes('70b')
-                    ? visionText
-                      ? 'workers-ai-vision+70b'
-                      : 'workers-ai-70b'
-                    : visionText
-                      ? 'workers-ai-vision+8b'
-                      : 'workers-ai-8b';
-                  break;
-                } else {
-                  diag.push(`cf:${model.includes('70b') ? '70b' : '8b'}:empty`);
-                }
-              } catch (e) {
-                diag.push(`cf:${model.includes('70b') ? '70b' : '8b'}:err`);
-              }
-            }
-          }
-
-          return json({
-            classes,
-            provider,
-            diag: classes.length === 0 ? diag : undefined,
-            message:
-              classes.length === 0
-                ? locale === 'en'
-                  ? 'Could not detect classes automatically. Try a clearer image or add classes manually.'
-                  : 'রুটিন থেকে স্বয়ংক্রিয়ভাবে ক্লাস পড়া যায়নি। স্পষ্ট ছবি দিন অথবা ম্যানুয়াল ট্যাবে যোগ করুন।'
-                : undefined,
-          });
         }
 
         // DELETE /api/groups/:code/leave
