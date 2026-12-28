@@ -1824,16 +1824,19 @@ Return ONLY valid JSON:
             return json({ error: 'PDF file must be under 2 MB.' }, 400);
           }
 
-          const sysPrompt = `You are a strict weekly class routine parser.
-Extract EVERY class entry from the attached schedule.
-dayOfWeek mapping: 0=Sunday, 1=Monday, 2=Tuesday, 3=Wednesday, 4=Thursday, 5=Friday, 6=Saturday.
-Times must be 24-hour HH:MM format (e.g. 09:00, 14:30). If endTime is missing, add 1 hour to startTime.
+          const sysPrompt = `You are a strict weekly class routine parser supporting BOTH Bengali and English tables.
+Extract EVERY single class row from the attached schedule (even if there are 30+ rows).
+IMPORTANT RULES:
+1. dayOfWeek mapping: 0=Sunday/রবিবার, 1=Monday/সোমবার, 2=Tuesday/মঙ্গলবার, 3=Wednesday/বুধবার, 4=Thursday/বৃহস্পতিবার, 5=Friday/শুক্র, 6=Saturday/শনি.
+2. MERGED DAY CELLS (rowspan): If a day cell (like "রবিবার", "সোমবার", "মঙ্গলবার", "বুধবার", "বৃহস্পতিবার") spans multiple rows visually, apply that dayOfWeek to EVERY row inside that group until the next day appears!
+3. BENGALI DIGITS & 24H TIME: Convert Bengali digits to ASCII (৯:২৫→09:25, ১০:২০→10:20, ১১:১৫→11:15, ১২:১০→12:10). For afternoon class times 1:00–7:59 (e.g. ২:০০→14:00, ২:৫০→14:50, ৩:৪০→15:40, ৪:২৫→16:25), convert to 24-hour format!
+4. COURSE CODES: Keep Bengali course codes (e.g. "কোর্স ৩০৮" or "308") as subject and full teacher name as teacher.
 Return ONLY valid JSON:
-{"classes":[{"dayOfWeek":0,"subject":"...","teacher":"...","room":"...","startTime":"09:00","endTime":"10:00"}]}`;
+{"classes":[{"dayOfWeek":0,"subject":"...","teacher":"...","room":"","startTime":"09:25","endTime":"10:15"}]}`;
 
           const parseDayOfWeek = (val) => {
             if (typeof val === 'number' && val >= 0 && val <= 6) return Math.floor(val);
-            const s = String(val ?? '').trim().toLowerCase();
+            const s = bnToAsciiDigits(String(val ?? '')).trim().toLowerCase();
             if (/^[0-6]$/.test(s)) return Number(s);
             if (/sun|রবি/.test(s)) return 0;
             if (/mon|সোম/.test(s)) return 1;
@@ -1845,23 +1848,32 @@ Return ONLY valid JSON:
             return -1;
           };
 
+          const normalizeRoutineTime = (val, fallback) => {
+            const raw = bnToAsciiDigits(String(val ?? '')).replace(/[–—]/g, '-').trim();
+            const m = raw.match(/(\d{1,2})\s*[:.]\s*(\d{2})/);
+            if (!m) return fallback;
+            let h = parseInt(m[1], 10);
+            const min = parseInt(m[2], 10);
+            if (h < 0 || h > 23 || min < 0 || min > 59) return fallback;
+            // University daytime routine heuristic: 01:00–07:59 without 'am' is afternoon (13:00–19:59)
+            if (h >= 1 && h <= 7 && !/am/i.test(raw)) h += 12;
+            return `${String(h).padStart(2, '0')}:${String(min).padStart(2, '0')}`;
+          };
+
           const normalizeClasses = (arr) => {
             if (!Array.isArray(arr)) return [];
             return arr
               .map((c) => {
                 const dow = parseDayOfWeek(c?.dayOfWeek ?? c?.day);
-                const subject = String(c?.subject ?? c?.course ?? c?.name ?? '').trim();
+                const rawSubj = String(c?.subject ?? c?.course ?? c?.name ?? '').trim();
+                const subject = /^\d{2,4}$/.test(bnToAsciiDigits(rawSubj))
+                  ? `${locale === 'en' ? 'Course' : 'কোর্স'} ${rawSubj}`
+                  : rawSubj;
                 const teacher =
                   String(c?.teacher ?? c?.instructor ?? c?.faculty ?? '').trim() ||
                   (locale === 'en' ? 'TBA' : 'নির্ধারিত নয়');
-                const startTime =
-                  typeof c?.startTime === 'string' && /^\d{1,2}:\d{2}$/.test(c.startTime.trim())
-                    ? c.startTime.trim().padStart(5, '0')
-                    : '09:00';
-                const endTime =
-                  typeof c?.endTime === 'string' && /^\d{1,2}:\d{2}$/.test(c.endTime.trim())
-                    ? c.endTime.trim().padStart(5, '0')
-                    : '10:00';
+                const startTime = normalizeRoutineTime(c?.startTime, '09:00');
+                const endTime = normalizeRoutineTime(c?.endTime, '10:00');
                 if (!subject || dow < 0 || dow > 6) return null;
                 return {
                   dayOfWeek: dow,
@@ -1873,7 +1885,7 @@ Return ONLY valid JSON:
                 };
               })
               .filter(Boolean)
-              .slice(0, 40);
+              .slice(0, 60);
           };
 
           let classes = [];
@@ -1950,7 +1962,7 @@ Return ONLY valid JSON:
                 { role: 'system', content: sysPrompt },
                 { role: 'user', content: orUserContent },
               ],
-              { jsonMode: true, maxTokens: 1600, timeoutMs: 11000 },
+              { jsonMode: true, maxTokens: 4000, timeoutMs: 22000 },
             );
             if (orRes) {
               const parsed = extractJsonValue(orRes.text);
@@ -1974,8 +1986,8 @@ Return ONLY valid JSON:
               const vRes = await env.AI.run('@cf/meta/llama-3.2-11b-vision-instruct', {
                 image: Array.from(imgBytes),
                 prompt:
-                  'Transcribe every row/cell of this weekly class routine table (day, time, subject, teacher name, room) accurately as plain text.',
-                max_tokens: 1000,
+                  'Transcribe EVERY row of this class routine table accurately (day name including merged rows, time range, course code/subject, teacher full name). Keep original Bengali/English text.',
+                max_tokens: 2200,
               });
               visionText = String(vRes?.response ?? vRes?.description ?? '').trim();
             } catch {
@@ -1985,8 +1997,8 @@ Return ONLY valid JSON:
 
           if (classes.length === 0 && env.AI && (attachedText || visionText)) {
             const cfModels = [
-              '@cf/meta/llama-3.1-8b-instruct-fast',
               '@cf/meta/llama-3.3-70b-instruct-fp8-fast',
+              '@cf/meta/llama-3.1-8b-instruct-fast',
             ];
             for (const model of cfModels) {
               try {
@@ -1997,7 +2009,7 @@ Return ONLY valid JSON:
                   ],
                   response_format: { type: 'json_object' },
                   temperature: 0.1,
-                  max_tokens: 1400,
+                  max_tokens: 3500,
                 });
                 const parsed = extractJsonValue(aiRes?.response ?? aiRes);
                 const norm = normalizeClasses(
