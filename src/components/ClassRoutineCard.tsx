@@ -11,8 +11,8 @@ import { useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent 
 import { parseClassRoutineApi, type ParsedRoutineClass } from '../api';
 import { pickText } from '../i18n';
 import { convertPdfForAi } from '../pdfUtils';
-import { addDaysToDateKey, getLocalDateKey } from '../timeUtils';
-import type { ClassConfirmation, ClassRoutineItem, Locale } from '../types';
+import { addDaysToDateKey, formatClockTime, getLocalDateKey } from '../timeUtils';
+import type { ClassConfirmation, ClassRoutineItem, ClockFormat, Locale } from '../types';
 
 const DAY_LABELS_BN = ['রবি', 'সোম', 'মঙ্গল', 'বুধ', 'বৃহ.', 'শুক্র', 'শনি'];
 const DAY_LABELS_EN = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
@@ -28,6 +28,7 @@ interface ConfirmedClassInput {
 
 interface ClassRoutineCardProps {
   locale: Locale;
+  clockFormat: ClockFormat;
   classRoutine: ClassRoutineItem[];
   classConfirmations: ClassConfirmation[];
   onAddRoutineItems: (items: Omit<ClassRoutineItem, 'id'>[]) => void;
@@ -37,6 +38,7 @@ interface ClassRoutineCardProps {
 
 export function ClassRoutineCard({
   locale,
+  clockFormat,
   classRoutine,
   classConfirmations,
   onAddRoutineItems,
@@ -555,7 +557,7 @@ export function ClassRoutineCard({
                       {dayLabels[c.dayOfWeek] ?? c.dayOfWeek}
                     </span>
                     <span className="font-mono-num shrink-0 text-[10px]">
-                      {c.startTime}–{c.endTime}
+                      {formatClockTime(c.startTime, clockFormat)}–{formatClockTime(c.endTime, clockFormat)}
                     </span>
                     <span className="truncate font-medium">
                       {c.subject} • {c.teacher}
@@ -614,7 +616,7 @@ export function ClassRoutineCard({
                 >
                   <div className="min-w-0 truncate">
                     <span className="font-mono-num font-bold" style={{ color: 'var(--rm-brand)' }}>
-                      {c.startTime}–{c.endTime}
+                      {formatClockTime(c.startTime, clockFormat)}–{formatClockTime(c.endTime, clockFormat)}
                     </span>{' '}
                     <span className="font-semibold">{c.subject}</span>{' '}
                     <span style={{ color: 'var(--rm-muted)' }}>

@@ -15,6 +15,7 @@ import { pickText } from '../i18n';
 import type {
   ClassConfirmation,
   ClassRoutineItem,
+  ClockFormat,
   ExamCountdown,
   Flashcard,
   Locale,
@@ -31,6 +32,7 @@ interface StudyTabProps {
   classRoutine: ClassRoutineItem[];
   classConfirmations: ClassConfirmation[];
   locale: Locale;
+  clockFormat: ClockFormat;
   onAddMilestone: (
     input: Omit<StudyMilestone, 'id' | 'proofSubmitted' | 'quizPassed' | 'completed' | 'createdAt'>,
   ) => void;
@@ -72,6 +74,7 @@ export function StudyTab({
   classRoutine,
   classConfirmations,
   locale,
+  clockFormat,
   onAddMilestone,
   onMarkProofSubmitted,
   onMarkQuizPassed,
@@ -198,6 +201,7 @@ export function StudyTab({
     <div className="space-y-4">
       <ClassRoutineCard
         locale={locale}
+        clockFormat={clockFormat}
         classRoutine={classRoutine}
         classConfirmations={classConfirmations}
         onAddRoutineItems={onAddClassRoutineItems}

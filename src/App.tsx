@@ -52,6 +52,7 @@ import {
 } from './api';
 import {
   addDaysToDateKey,
+  formatClockTime,
   loadClockDriftSeconds,
   saveClockDriftSeconds,
   toLocalDateKeyFromIso,
@@ -1548,7 +1549,7 @@ export function App() {
           scheduledTime: cls.startTime,
           estimatedMinutes: duration,
           location: cls.room,
-          notes: `${cls.startTime}–${cls.endTime}`,
+          notes: `${formatClockTime(cls.startTime, clockFormat)}–${formatClockTime(cls.endTime, clockFormat)}`,
           createdAt: new Date().toISOString(),
         });
       }
@@ -1923,6 +1924,7 @@ export function App() {
                 <DailyTimelineView
                   selectedDate={selectedDate}
                   locale={locale}
+                  clockFormat={clockFormat}
                   tasks={tasksForSelectedDate}
                   alarms={alarms}
                   milestones={milestones}
@@ -2030,6 +2032,7 @@ export function App() {
                         key={`top-${task.id}`}
                         task={task}
                         locale={locale}
+                        clockFormat={clockFormat}
                         canPinTopPriority={topPriorityTasks.length < 3}
                         onToggleComplete={handleToggleComplete}
                         onToggleTopPriority={handleToggleTopPriority}
@@ -2211,6 +2214,7 @@ export function App() {
                         key={task.id}
                         task={task}
                         locale={locale}
+                        clockFormat={clockFormat}
                         canPinTopPriority={topPriorityTasks.length < 3}
                         onToggleComplete={handleToggleComplete}
                         onToggleTopPriority={handleToggleTopPriority}
@@ -2274,6 +2278,7 @@ export function App() {
               classRoutine={classRoutine}
               classConfirmations={classConfirmations}
               locale={locale}
+              clockFormat={clockFormat}
               onAddMilestone={handleAddMilestone}
               onMarkProofSubmitted={handleMarkProof}
               onMarkQuizPassed={handleMarkQuiz}

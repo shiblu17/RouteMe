@@ -10,8 +10,10 @@ import {
 } from 'lucide-react';
 import { TIME_BLOCKS } from '../constants';
 import { TIME_BLOCK_LABELS, pickText } from '../i18n';
+import { formatClockTime } from '../timeUtils';
 import type {
   AlarmItem,
+  ClockFormat,
   ExamCountdown,
   Flashcard,
   Habit,
@@ -25,6 +27,7 @@ import type {
 interface DailyTimelineViewProps {
   selectedDate: string;
   locale: Locale;
+  clockFormat: ClockFormat;
   tasks: Task[];
   alarms: AlarmItem[];
   milestones: StudyMilestone[];
@@ -57,6 +60,7 @@ function formatMinutes(min: number, locale: Locale): string {
 export function DailyTimelineView({
   selectedDate,
   locale,
+  clockFormat,
   tasks,
   alarms,
   milestones,
@@ -233,7 +237,7 @@ export function DailyTimelineView({
                           className="font-mono-num font-bold"
                           style={{ color: 'var(--rm-ochre)' }}
                         >
-                          {alarm.time}
+                          {formatClockTime(alarm.time, clockFormat)}
                         </span>
                         <span className="truncate font-medium">{alarm.label}</span>
                       </div>
@@ -274,7 +278,7 @@ export function DailyTimelineView({
                             className="font-mono-num shrink-0 font-bold"
                             style={{ color: 'var(--rm-brand)' }}
                           >
-                            {task.scheduledTime}
+                            {formatClockTime(task.scheduledTime, clockFormat)}
                           </span>
                         )}
                         <span
@@ -315,7 +319,7 @@ export function DailyTimelineView({
                           className="font-mono-num font-bold"
                           style={{ color: 'var(--rm-brand)' }}
                         >
-                          {ms.scheduledTime}
+                          {formatClockTime(ms.scheduledTime, clockFormat)}
                         </span>
                         <span className="truncate font-medium">
                           {ms.subject}: {ms.chapter}

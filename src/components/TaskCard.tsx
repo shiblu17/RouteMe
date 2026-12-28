@@ -20,11 +20,13 @@ import { useState } from 'react';
 import { breakdownTaskApi } from '../api';
 import { CATEGORIES, PRIORITIES, TIME_BLOCKS, getCategoryMeta, getPriorityMeta, getTimeBlockMeta } from '../constants';
 import { CATEGORY_LABELS, PRIORITY_LABELS, TIME_BLOCK_LABELS, pickText } from '../i18n';
-import type { Category, Locale, Priority, Task, TaskRecurrence, TimeBlock } from '../types';
+import { formatClockTime } from '../timeUtils';
+import type { Category, ClockFormat, Locale, Priority, Task, TaskRecurrence, TimeBlock } from '../types';
 
 interface TaskCardProps {
   task: Task;
   locale: Locale;
+  clockFormat?: ClockFormat;
   canPinTopPriority: boolean;
   onToggleComplete: (id: string) => void;
   onToggleTopPriority: (id: string) => void;
@@ -42,6 +44,7 @@ interface TaskCardProps {
 export function TaskCard({
   task,
   locale,
+  clockFormat = '12h',
   canPinTopPriority,
   onToggleComplete,
   onToggleTopPriority,
@@ -336,7 +339,7 @@ export function TaskCard({
                 }}
               >
                 <Clock className="h-3 w-3 shrink-0" />
-                {task.scheduledTime}
+                {formatClockTime(task.scheduledTime, clockFormat)}
                 {task.estimatedMinutes ? ` • ${task.estimatedMinutes}m` : ''}
               </span>
             )}

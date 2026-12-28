@@ -35,6 +35,19 @@ export function getLocalHourMinute(date: Date = new Date()): string {
   return `${hh}:${mm}`;
 }
 
+export function formatClockTime(timeStr: string, clockFormat: '12h' | '24h' = '12h'): string {
+  if (!timeStr || !/^\d{1,2}:\d{2}$/.test(timeStr.trim())) return timeStr;
+  const [hRaw, mStr] = timeStr.trim().split(':');
+  const h = Number(hRaw);
+  if (Number.isNaN(h) || h < 0 || h > 23) return timeStr;
+  if (clockFormat === '24h') {
+    return `${String(h).padStart(2, '0')}:${mStr}`;
+  }
+  const period = h >= 12 ? 'PM' : 'AM';
+  const h12 = h % 12 === 0 ? 12 : h % 12;
+  return `${h12}:${mStr} ${period}`;
+}
+
 export function getTzOffsetMinutes(): number {
   return new Date().getTimezoneOffset();
 }
