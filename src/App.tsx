@@ -38,6 +38,7 @@ import { UpdateBanner } from './components/UpdateBanner';
 import { DateNavBar } from './components/DateNavBar';
 import { DailyBriefingCard } from './components/DailyBriefingCard';
 import { DailyTimelineView } from './components/DailyTimelineView';
+import { MonthlyTimelineView } from './components/MonthlyTimelineView';
 import { RoutineTemplatesCard } from './components/RoutineTemplatesCard';
 import { PublicShareView } from './components/PublicShareView';
 import {
@@ -225,7 +226,7 @@ export function App() {
   const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
   const [showAccountModal, setShowAccountModal] = useState(false);
   const [showAiModal, setShowAiModal] = useState(false);
-  const [taskViewMode, setTaskViewMode] = useState<'list' | 'timeline'>('list');
+  const [taskViewMode, setTaskViewMode] = useState<'list' | 'timeline' | 'month'>('list');
   const [showOnboarding, setShowOnboarding] = useState(
     () => isNativeAlarmSupported() && !loadOnboardingDone(),
   );
@@ -1917,8 +1918,36 @@ export function App() {
                   >
                     {pickText(locale, 'টাইমলাইন', 'Timeline')}
                   </button>
+                  <button
+                    type="button"
+                    onClick={() => setTaskViewMode('month')}
+                    className="rounded-lg px-3 py-1 transition"
+                    style={
+                      taskViewMode === 'month'
+                        ? { backgroundColor: 'var(--rm-ink)', color: 'var(--rm-paper)' }
+                        : { color: 'var(--rm-muted)' }
+                    }
+                  >
+                    {pickText(locale, 'মাস', 'Month')}
+                  </button>
                 </div>
               </div>
+
+              {taskViewMode === 'month' && (
+                <MonthlyTimelineView
+                  selectedDate={selectedDate}
+                  locale={locale}
+                  tasks={tasks}
+                  habits={habits}
+                  focusSessions={focusSessions}
+                  exams={exams}
+                  classConfirmations={classConfirmations}
+                  onSelectDateAndOpenTimeline={(dateKey) => {
+                    setSelectedDate(dateKey);
+                    setTaskViewMode('timeline');
+                  }}
+                />
+              )}
 
               {taskViewMode === 'timeline' && (
                 <DailyTimelineView
