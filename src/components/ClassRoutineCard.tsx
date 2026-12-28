@@ -10,6 +10,7 @@ import {
 import { useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import { parseClassRoutineApi, type ParsedRoutineClass } from '../api';
 import { pickText } from '../i18n';
+import { convertPdfForAi } from '../pdfUtils';
 import { addDaysToDateKey, getLocalDateKey } from '../timeUtils';
 import type { ClassConfirmation, ClassRoutineItem, Locale } from '../types';
 
@@ -133,12 +134,12 @@ export function ClassRoutineCard({
     if (!file) return;
 
     const isPdf = file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf');
-    if (isPdf && file.size > 2 * 1024 * 1024) {
+    if (isPdf && file.size > 10 * 1024 * 1024) {
       setUploadError(
         pickText(
           locale,
-          'PDF ফাইল ২ MB-এর কম হতে হবে। বড় হলে পেজটির ছবি/স্ক্রিনশট দিন।',
-          'PDF must be under 2 MB. Upload a screenshot/photo instead.',
+          'PDF ফাইল ১০ MB-এর কম হতে হবে।',
+          'PDF must be under 10 MB.',
         ),
       );
       return;
@@ -178,12 +179,15 @@ export function ClassRoutineCard({
     };
 
     if (isPdf) {
-      const reader = new FileReader();
-      reader.onload = () => {
-        const b64 = String(reader.result || '').split(',')[1] || '';
-        if (b64) sendAttachment('pdf', b64, 'application/pdf');
-      };
-      reader.readAsDataURL(file);
+      setUploading(true);
+      convertPdfForAi(file, 'table')
+        .then((converted) => sendAttachment(converted.kind, converted.data, converted.mimeType))
+        .catch(() => {
+          setUploading(false);
+          setUploadError(
+            pickText(locale, 'PDF প্রসেস করা যায়নি। ছবি বা ম্যানুয়াল অ্যাড ব্যবহার করুন।', 'Could not read PDF. Try an image or manual add.'),
+          );
+        });
     } else if (file.type.startsWith('image/')) {
       const reader = new FileReader();
       reader.onload = () => {

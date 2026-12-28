@@ -13,6 +13,7 @@ import {
 import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import { sendAiChatApi, type AiAttachment, type AiChatAction } from '../api';
 import { pickText } from '../i18n';
+import { convertPdfForAi } from '../pdfUtils';
 import { getLocalDateKey } from '../storage';
 import { getLocalHourMinute, getTzOffsetMinutes } from '../timeUtils';
 import type { Locale } from '../types';
@@ -172,39 +173,19 @@ export function AiAssistantModal({
       file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf');
 
     if (isPdf) {
-      if (file.size > 2 * 1024 * 1024) {
+      if (file.size > 10 * 1024 * 1024) {
         setFileError(
-          pickText(
-            locale,
-            'PDF ফাইল ২ MB-এর কম হতে হবে। বড় হলে পেজটির স্ক্রিনশট/ছবি দিন।',
-            'PDF must be under 2 MB. For larger files, upload a screenshot/photo instead.',
-          ),
+          pickText(locale, 'PDF ফাইল ১০ MB-এর কম হতে হবে।', 'PDF must be under 10 MB.'),
         );
         return;
       }
-      const reader = new FileReader();
-      reader.onload = () => {
-        const dataUrl = String(reader.result || '');
-        const base64 = dataUrl.includes(',') ? dataUrl.split(',')[1] || '' : '';
-        if (!base64) {
+      convertPdfForAi(file, 'auto')
+        .then((converted) => setAttachment(converted))
+        .catch(() => {
           setFileError(
             pickText(locale, 'PDF ফাইলটি পড়া যায়নি।', 'Could not read the PDF file.'),
           );
-          return;
-        }
-        setAttachment({
-          kind: 'pdf',
-          name: file.name,
-          mimeType: 'application/pdf',
-          data: base64,
         });
-      };
-      reader.onerror = () => {
-        setFileError(
-          pickText(locale, 'PDF ফাইলটি পড়া যায়নি।', 'Could not read the PDF file.'),
-        );
-      };
-      reader.readAsDataURL(file);
     } else if (file.type.startsWith('image/')) {
       const reader = new FileReader();
       reader.onload = () => {
