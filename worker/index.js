@@ -1890,6 +1890,7 @@ Return ONLY valid JSON:
 
           let classes = [];
           let provider = 'none';
+          const diag = [];
 
           // 1) Try Gemini 3.8 Flash (supports PDF, image, and text)
           if (env.GEMINI_API_KEY) {
@@ -1905,7 +1906,7 @@ Return ONLY valid JSON:
                 {
                   method: 'POST',
                   headers: { 'Content-Type': 'application/json' },
-                  signal: AbortSignal.timeout(pdfBase64 ? 15000 : 10000),
+                  signal: AbortSignal.timeout(pdfBase64 ? 15000 : 12000),
                   body: JSON.stringify({
                     systemInstruction: { parts: [{ text: sysPrompt }] },
                     contents: [{ role: 'user', parts: userParts }],
@@ -1926,18 +1927,23 @@ Return ONLY valid JSON:
                 if (norm.length > 0) {
                   classes = norm;
                   provider = 'gemini';
+                } else {
+                  diag.push('gemini:empty');
                 }
+              } else {
+                diag.push(`gemini:${gRes.status}`);
               }
-            } catch {
-              // Fall through
+            } catch (e) {
+              diag.push(`gemini:err:${String(e?.name || 'fail')}`);
             }
           }
 
           // 2) If PDF and Gemini busy, return honest fallback notice
-          if (classes.length === 0 && pdfBase64) {
+          if (classes.length === 0 && pdfBase64 && !attachedText) {
             return json({
               classes: [],
               provider: 'pdf-busy-fallback',
+              diag,
               message:
                 locale === 'en'
                   ? 'Gemini PDF reader is temporarily busy. Please upload a screenshot/photo of the routine or use manual add.'
@@ -1945,11 +1951,14 @@ Return ONLY valid JSON:
             });
           }
 
-          // 3) OpenRouter :free Vision/Text fallback
+          // 3) OpenRouter :free Vision/Text fallback (jsonMode: false for vision compatibility!)
           if (classes.length === 0 && env.OPENROUTER_API_KEY) {
             const orUserContent = imageBase64
               ? [
-                  { type: 'text', text: 'Extract the full weekly class routine as JSON.' },
+                  {
+                    type: 'text',
+                    text: 'Extract EVERY single class row from this routine image as valid JSON {"classes":[...]}. Include merged day rows and convert Bengali digits to ASCII 24-hour times.',
+                  },
                   {
                     type: 'image_url',
                     image_url: { url: `data:${imageMime};base64,${imageBase64}` },
@@ -1962,7 +1971,7 @@ Return ONLY valid JSON:
                 { role: 'system', content: sysPrompt },
                 { role: 'user', content: orUserContent },
               ],
-              { jsonMode: true, maxTokens: 4000, timeoutMs: 22000 },
+              { jsonMode: !imageBase64, maxTokens: 4096, timeoutMs: 25000 },
             );
             if (orRes) {
               const parsed = extractJsonValue(orRes.text);
@@ -1970,7 +1979,11 @@ Return ONLY valid JSON:
               if (norm.length > 0) {
                 classes = norm;
                 provider = `openrouter:${orRes.model.split('/').pop()?.replace(':free', '')}`;
+              } else {
+                diag.push(`openrouter:empty:${orRes.text.length}`);
               }
+            } else {
+              diag.push('openrouter:null');
             }
           }
 
@@ -1990,8 +2003,9 @@ Return ONLY valid JSON:
                 max_tokens: 2200,
               });
               visionText = String(vRes?.response ?? vRes?.description ?? '').trim();
-            } catch {
-              // Ignore
+              diag.push(`cf-vision:${visionText.length}`);
+            } catch (e) {
+              diag.push(`cf-vision:err:${String(e?.message || 'fail').slice(0, 40)}`);
             }
           }
 
@@ -2025,9 +2039,11 @@ Return ONLY valid JSON:
                       ? 'workers-ai-vision+8b'
                       : 'workers-ai-8b';
                   break;
+                } else {
+                  diag.push(`cf:${model.includes('70b') ? '70b' : '8b'}:empty`);
                 }
-              } catch {
-                // Try next model
+              } catch (e) {
+                diag.push(`cf:${model.includes('70b') ? '70b' : '8b'}:err`);
               }
             }
           }
@@ -2035,6 +2051,7 @@ Return ONLY valid JSON:
           return json({
             classes,
             provider,
+            diag: classes.length === 0 ? diag : undefined,
             message:
               classes.length === 0
                 ? locale === 'en'
