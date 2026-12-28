@@ -149,11 +149,12 @@ export function ClassRoutineCard({
       kind: 'image' | 'pdf' | 'text',
       data: string,
       mimeType?: string,
+      fallbackText?: string,
     ) => {
       setUploading(true);
       try {
         const res = await parseClassRoutineApi({
-          attachment: { kind, name: file.name, mimeType, data },
+          attachment: { kind, name: file.name, mimeType, data, fallbackText },
           locale,
         });
         if (res.classes.length > 0) {
@@ -181,7 +182,9 @@ export function ClassRoutineCard({
     if (isPdf) {
       setUploading(true);
       convertPdfForAi(file, 'table')
-        .then((converted) => sendAttachment(converted.kind, converted.data, converted.mimeType))
+        .then((converted) =>
+          sendAttachment(converted.kind, converted.data, converted.mimeType, converted.fallbackText),
+        )
         .catch(() => {
           setUploading(false);
           setUploadError(

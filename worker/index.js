@@ -1813,7 +1813,12 @@ Return ONLY valid JSON:
           const imageMime =
             typeof attachment.mimeType === 'string' ? attachment.mimeType : 'image/jpeg';
           const pdfBase64 = attachment.kind === 'pdf' ? attachment.data : null;
-          const attachedText = attachment.kind === 'text' ? attachment.data.slice(0, 5000) : '';
+          const attachedText =
+            attachment.kind === 'text'
+              ? attachment.data.slice(0, 6000)
+              : typeof attachment.fallbackText === 'string'
+                ? attachment.fallbackText.slice(0, 6000)
+                : '';
 
           if (pdfBase64 && pdfBase64.length > 2_900_000) {
             return json({ error: 'PDF file must be under 2 MB.' }, 400);

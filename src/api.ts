@@ -205,6 +205,7 @@ export interface AiAttachment {
   name: string;
   mimeType?: string;
   data: string; // raw text for 'text', base64 (without data: prefix) for 'image' or 'pdf'
+  fallbackText?: string; // optional row/column-preserved text extracted from PDF
 }
 
 export function sendAiChatApi(payload: {
