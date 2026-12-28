@@ -333,16 +333,16 @@ export default {
 
           const origin = url.origin;
           return json({
-            versionCode: 13,
-            versionName: '2.3',
+            versionCode: 14,
+            versionName: '2.4',
             downloadUrl:
               'https://github.com/shiblu17/RouteMe/releases/latest/download/RouteMe.apk',
             webHash: ota?.webHash || null,
             webBundleSize: ota?.size || null,
             webBundleUrl: ota?.webHash ? `${origin}/ota/bundle.zip?v=${ota.webHash}` : null,
             notes: {
-              bn: 'v2.3: Android নেটিভ Google Voice Typing যুক্ত করা হয়েছে (এখন সব Android ফোনে বাংলা ও ইংরেজি ভয়েস কাজ করবে!)।',
-              en: 'v2.3: Added native Android Google Voice Typing intent so voice input works reliably inside the APK.',
+              bn: 'v2.4: Android ফোনে কীবোর্ড না ওঠা/ইনপুট ঢেকে যাওয়া সমস্যার স্থায়ী সমাধান (Edge-to-Edge IME Insets + adjustResize)।',
+              en: 'v2.4: Fixed Android soft keyboard visibility and resize under Edge-to-Edge (adjustResize + IME insets).',
             },
             updatedAt: ota?.builtAt || '2026-12-27',
           });
