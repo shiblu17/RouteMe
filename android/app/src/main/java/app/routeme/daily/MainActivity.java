@@ -1,7 +1,10 @@
 package app.routeme.daily;
 
+import android.content.Context;
 import android.os.Bundle;
+import android.view.View;
 import android.view.WindowManager;
+import android.view.inputmethod.InputMethodManager;
 import android.webkit.WebView;
 import androidx.activity.OnBackPressedCallback;
 import androidx.core.view.WindowCompat;
@@ -11,33 +14,50 @@ public class MainActivity extends BridgeActivity {
 
     public static volatile boolean focusLockActive = false;
 
+    private void restoreKeyboardAndWebView() {
+        try {
+            WindowCompat.setDecorFitsSystemWindows(getWindow(), true);
+            getWindow().setSoftInputMode(
+                WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
+                    | WindowManager.LayoutParams.SOFT_INPUT_STATE_HIDDEN
+            );
+
+            // Clear any stale fullscreen/immersive flags left over after Focus Mode or Alarm lockscreen
+            if (!focusLockActive) {
+                View decor = getWindow().getDecorView();
+                decor.setSystemUiVisibility(View.SYSTEM_UI_FLAG_VISIBLE);
+            }
+
+            if (getBridge() != null && getBridge().getWebView() != null) {
+                WebView webView = getBridge().getWebView();
+                webView.setFocusable(true);
+                webView.setFocusableInTouchMode(true);
+                if (!webView.hasFocus()) {
+                    webView.requestFocus(View.FOCUS_DOWN);
+                }
+                // Restart stale InputMethodManager connection after long background/lock periods
+                InputMethodManager imm =
+                    (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
+                if (imm != null && !imm.isAcceptingText()) {
+                    imm.restartInput(webView);
+                }
+            }
+        } catch (Exception ignored) {}
+    }
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         registerPlugin(RouteMeAlarmPlugin.class);
         super.onCreate(savedInstanceState);
 
-        // Let Android handle system bars & soft keyboard resize cleanly ONCE (no Edge-to-Edge double IME padding!)
-        WindowCompat.setDecorFitsSystemWindows(getWindow(), true);
-        getWindow().setSoftInputMode(
-            WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
-                | WindowManager.LayoutParams.SOFT_INPUT_STATE_HIDDEN
-        );
-
+        restoreKeyboardAndWebView();
         AlarmReceiver.ensureChannel(this);
-
-        // Ensure WebView reliably receives focus & soft keyboard events on all Android versions
-        if (getBridge() != null && getBridge().getWebView() != null) {
-            WebView webView = getBridge().getWebView();
-            webView.setFocusable(true);
-            webView.setFocusableInTouchMode(true);
-        }
 
         // Block hardware/gesture Back button completely while Strict Focus Lock is active
         getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
             @Override
             public void handleOnBackPressed() {
                 if (focusLockActive) {
-                    // Swallow back press during locked Pomodoro focus session
                     return;
                 }
                 setEnabled(false);
@@ -50,6 +70,20 @@ public class MainActivity extends BridgeActivity {
         String otaPath = OtaUpdateManager.getActiveBundlePath(this);
         if (otaPath != null && getBridge() != null) {
             getBridge().setServerBasePath(otaPath);
+        }
+    }
+
+    @Override
+    public void onResume() {
+        super.onResume();
+        restoreKeyboardAndWebView();
+    }
+
+    @Override
+    public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        if (hasFocus) {
+            restoreKeyboardAndWebView();
         }
     }
 }

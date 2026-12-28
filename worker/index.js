@@ -333,16 +333,16 @@ export default {
 
           const origin = url.origin;
           return json({
-            versionCode: 16,
-            versionName: '2.6',
+            versionCode: 17,
+            versionName: '2.7',
             downloadUrl:
               'https://github.com/shiblu17/RouteMe/releases/latest/download/RouteMe.apk',
             webHash: ota?.webHash || null,
             webBundleSize: ota?.size || null,
             webBundleUrl: ota?.webHash ? `${origin}/ota/bundle.zip?v=${ota.webHash}` : null,
             notes: {
-              bn: 'v2.6: লাইভ অনগোয়িং স্ট্যাটাস বার নোটিফিকেশন + ইন্টারঅ্যাক্টিভ হোমস্ক্রিন উইজেট (Tasks / Focus / AI কুইক বাটন)।',
-              en: 'v2.6: Added live ongoing status bar notification + interactive home screen widget quick buttons (Tasks / Focus / AI).',
+              bn: 'v2.7: অ্যাপ অনেকক্ষণ খোলা থাকলে কীবোর্ড বন্ধ হয়ে যাওয়ার মূল সমস্যা স্থায়ীভাবে ফিক্স করা হয়েছে (onResume/onWindowFocusChanged IME restartInput + WebView refocus)।',
+              en: 'v2.7: Fixed stale keyboard/IME disconnect after long sessions via onResume & onWindowFocusChanged InputMethodManager restart.',
             },
             updatedAt: ota?.builtAt || '2026-12-27',
           });
