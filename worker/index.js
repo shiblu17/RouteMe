@@ -1906,7 +1906,7 @@ Return ONLY valid JSON:
                 {
                   method: 'POST',
                   headers: { 'Content-Type': 'application/json' },
-                  signal: AbortSignal.timeout(pdfBase64 ? 15000 : 12000),
+                  signal: AbortSignal.timeout(pdfBase64 ? 9000 : 6000),
                   body: JSON.stringify({
                     systemInstruction: { parts: [{ text: sysPrompt }] },
                     contents: [{ role: 'user', parts: userParts }],
@@ -1971,7 +1971,7 @@ Return ONLY valid JSON:
                 { role: 'system', content: sysPrompt },
                 { role: 'user', content: orUserContent },
               ],
-              { jsonMode: !imageBase64, maxTokens: 4096, timeoutMs: 25000 },
+              { jsonMode: !imageBase64, maxTokens: 3200, timeoutMs: 8000 },
             );
             if (orRes) {
               const parsed = extractJsonValue(orRes.text);
@@ -2000,7 +2000,7 @@ Return ONLY valid JSON:
                 image: Array.from(imgBytes),
                 prompt:
                   'Transcribe EVERY row of this class routine table accurately (day name including merged rows, time range, course code/subject, teacher full name). Keep original Bengali/English text.',
-                max_tokens: 2200,
+                max_tokens: 1600,
               });
               visionText = String(vRes?.response ?? vRes?.description ?? '').trim();
               diag.push(`cf-vision:${visionText.length}`);
@@ -2023,7 +2023,7 @@ Return ONLY valid JSON:
                   ],
                   response_format: { type: 'json_object' },
                   temperature: 0.1,
-                  max_tokens: 3500,
+                  max_tokens: 2800,
                 });
                 const parsed = extractJsonValue(aiRes?.response ?? aiRes);
                 const norm = normalizeClasses(
