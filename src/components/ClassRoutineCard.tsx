@@ -2,15 +2,11 @@ import {
   CalendarCheck2,
   Check,
   GraduationCap,
-  Loader2,
   Plus,
   Trash2,
-  Upload,
 } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
-import { parseClassRoutineApi, type ParsedRoutineClass } from '../api';
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { pickText } from '../i18n';
-import { convertPdfForAi } from '../pdfUtils';
 import { addDaysToDateKey, formatClockTime, getLocalDateKey } from '../timeUtils';
 import type { ClassConfirmation, ClassRoutineItem, ClockFormat, Locale } from '../types';
 
@@ -56,21 +52,13 @@ export function ClassRoutineCard({
     Record<string, { startTime: string; endTime: string }>
   >({});
 
-  // Add mode: manual (default reliable!) or upload (AI)
-  const [addMode, setAddMode] = useState<'manual' | 'upload'>('manual');
+  // Manual multi-day add state
   const [selectedDays, setSelectedDays] = useState<number[]>([0]);
   const [subject, setSubject] = useState('');
   const [teacher, setTeacher] = useState('');
   const [room, setRoom] = useState('');
   const [startTime, setStartTime] = useState('09:00');
   const [endTime, setEndTime] = useState('10:00');
-
-  // Upload state
-  const [uploading, setUploading] = useState(false);
-  const [uploadError, setUploadError] = useState<string | null>(null);
-  const [parsedPreview, setParsedPreview] = useState<ParsedRoutineClass[]>([]);
-  const [previewExcluded, setPreviewExcluded] = useState<Record<number, boolean>>({});
-  const fileRef = useRef<HTMLInputElement | null>(null);
 
   // Weekly view day tab
   const [viewDay, setViewDay] = useState<number>(() => new Date().getDay());
@@ -127,107 +115,6 @@ export function ClassRoutineCard({
     setSubject('');
     setTeacher('');
     setRoom('');
-  };
-
-  const handleFileUpload = (e: ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    e.target.value = '';
-    setUploadError(null);
-    if (!file) return;
-
-    const isPdf = file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf');
-    if (isPdf && file.size > 10 * 1024 * 1024) {
-      setUploadError(
-        pickText(
-          locale,
-          'PDF ফাইল ১০ MB-এর কম হতে হবে।',
-          'PDF must be under 10 MB.',
-        ),
-      );
-      return;
-    }
-
-    const sendAttachment = async (
-      kind: 'image' | 'pdf' | 'text',
-      data: string,
-      mimeType?: string,
-      fallbackText?: string,
-    ) => {
-      setUploading(true);
-      try {
-        const res = await parseClassRoutineApi({
-          attachment: { kind, name: file.name, mimeType, data, fallbackText },
-          locale,
-        });
-        if (res.classes.length > 0) {
-          setParsedPreview(res.classes);
-          setPreviewExcluded({});
-        } else {
-          setUploadError(
-            res.message ||
-              pickText(
-                locale,
-                'রুটিন থেকে ক্লাস পড়া যায়নি। ম্যানুয়ালি যোগ করুন।',
-                'Could not parse classes. Please add manually.',
-              ),
-          );
-        }
-      } catch {
-        setUploadError(
-          pickText(locale, 'আপলোড করতে সমস্যা হয়েছে। আবার চেষ্টা করুন।', 'Upload failed. Try again.'),
-        );
-      } finally {
-        setUploading(false);
-      }
-    };
-
-    if (isPdf) {
-      setUploading(true);
-      convertPdfForAi(file, 'table')
-        .then((converted) =>
-          sendAttachment(converted.kind, converted.data, converted.mimeType, converted.fallbackText),
-        )
-        .catch(() => {
-          setUploading(false);
-          setUploadError(
-            pickText(locale, 'PDF প্রসেস করা যায়নি। ছবি বা ম্যানুয়াল অ্যাড ব্যবহার করুন।', 'Could not read PDF. Try an image or manual add.'),
-          );
-        });
-    } else if (file.type.startsWith('image/')) {
-      const reader = new FileReader();
-      reader.onload = () => {
-        const img = new window.Image();
-        img.onload = () => {
-          const maxDim = 1280;
-          const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
-          const canvas = document.createElement('canvas');
-          canvas.width = Math.max(1, Math.round(img.width * scale));
-          canvas.height = Math.max(1, Math.round(img.height * scale));
-          const ctx = canvas.getContext('2d');
-          if (!ctx) return;
-          ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-          const b64 = canvas.toDataURL('image/jpeg', 0.85).split(',')[1] || '';
-          sendAttachment('image', b64, 'image/jpeg');
-        };
-        img.src = String(reader.result || '');
-      };
-      reader.readAsDataURL(file);
-    } else {
-      const reader = new FileReader();
-      reader.onload = () => {
-        const txt = String(reader.result || '').slice(0, 5000);
-        if (txt.trim()) sendAttachment('text', txt);
-      };
-      reader.readAsText(file);
-    }
-  };
-
-  const handleSaveParsedPreview = () => {
-    const selected = parsedPreview.filter((_, i) => !previewExcluded[i]);
-    if (selected.length === 0) return;
-    onAddRoutineItems(selected);
-    setParsedPreview([]);
-    setPreviewExcluded({});
   };
 
   const handleConfirmSubmit = () => {
@@ -296,8 +183,8 @@ export function ClassRoutineCard({
           <p className="text-[11px]" style={{ color: 'var(--rm-muted)' }}>
             {pickText(
               locale,
-              `${dayLabels[confirmDow]}বারে কোনো ক্লাস সেট করা নেই। নিচে ম্যানুয়ালি যোগ করুন বা রুটিন আপলোড করুন।`,
-              `No classes set for ${dayLabels[confirmDow]}. Add manually or upload your routine below.`,
+              `${dayLabels[confirmDow]}বারে কোনো ক্লাস সেট করা নেই। নিচে ম্যানুয়ালি যোগ করুন।`,
+              `No classes set for ${dayLabels[confirmDow]}. Add them manually below.`,
             )}
           </p>
         ) : (
@@ -381,202 +268,83 @@ export function ClassRoutineCard({
         )}
       </div>
 
-      {/* Add Mode Switch: Manual | AI Upload */}
-      <div
-        className="inline-flex rounded-xl border p-0.5 text-[11px] font-semibold"
-        style={{ borderColor: 'var(--rm-line)', backgroundColor: 'var(--rm-paper)' }}
-      >
-        <button
-          type="button"
-          onClick={() => setAddMode('manual')}
-          className="rounded-lg px-3 py-1 transition"
-          style={
-            addMode === 'manual'
-              ? { backgroundColor: 'var(--rm-ink)', color: 'var(--rm-paper)' }
-              : { color: 'var(--rm-muted)' }
-          }
-        >
-          {pickText(locale, 'ম্যানুয়াল যোগ', 'Manual Add')}
-        </button>
-        <button
-          type="button"
-          onClick={() => setAddMode('upload')}
-          className="rounded-lg px-3 py-1 transition"
-          style={
-            addMode === 'upload'
-              ? { backgroundColor: 'var(--rm-ink)', color: 'var(--rm-paper)' }
-              : { color: 'var(--rm-muted)' }
-          }
-        >
-          {pickText(locale, 'রুটিন আপলোড (AI)', 'AI Upload')}
-        </button>
-      </div>
-
       {/* Manual Multi-Day Add Form */}
-      {addMode === 'manual' ? (
-        <form onSubmit={handleManualAdd} className="space-y-2.5">
-          <div className="flex flex-wrap gap-1.5">
-            {dayLabels.map((lbl, idx) => {
-              const active = selectedDays.includes(idx);
-              return (
-                <button
-                  key={idx}
-                  type="button"
-                  onClick={() => toggleDayChip(idx)}
-                  className="rm-press rounded-lg border px-2.5 py-1 text-[11px] font-bold transition"
-                  style={
-                    active
-                      ? { backgroundColor: 'var(--rm-brand)', borderColor: 'var(--rm-brand)', color: '#FFFDF9' }
-                      : { borderColor: 'var(--rm-line)', color: 'var(--rm-muted)' }
-                  }
-                >
-                  {lbl}
-                </button>
-              );
-            })}
-          </div>
+      <form onSubmit={handleManualAdd} className="space-y-2.5">
+        <p className="text-[11px] font-bold" style={{ color: 'var(--rm-muted)' }}>
+          {pickText(locale, 'নতুন ক্লাস যোগ করুন (একাধিক দিন সিলেক্ট করতে পারবেন):', 'Add a class (multi-day select supported):')}
+        </p>
 
-          <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
-            <input
-              type="text"
-              value={subject}
-              onChange={(e) => setSubject(e.target.value)}
-              placeholder={pickText(locale, 'বিষয় (যেমন: Physics)', 'Subject')}
-              className="rm-input rounded-xl px-3 py-2 text-xs"
-            />
-            <input
-              type="text"
-              value={teacher}
-              onChange={(e) => setTeacher(e.target.value)}
-              placeholder={pickText(locale, 'স্যারের নাম', 'Teacher name')}
-              className="rm-input rounded-xl px-3 py-2 text-xs"
-            />
-            <input
-              type="text"
-              value={room}
-              onChange={(e) => setRoom(e.target.value)}
-              placeholder={pickText(locale, 'রুম (ঐচ্ছিক)', 'Room (optional)')}
-              className="rm-input rounded-xl px-3 py-2 text-xs"
-            />
-          </div>
+        <div className="flex flex-wrap gap-1.5">
+          {dayLabels.map((lbl, idx) => {
+            const active = selectedDays.includes(idx);
+            return (
+              <button
+                key={idx}
+                type="button"
+                onClick={() => toggleDayChip(idx)}
+                className="rm-press rounded-lg border px-2.5 py-1 text-[11px] font-bold transition"
+                style={
+                  active
+                    ? { backgroundColor: 'var(--rm-brand)', borderColor: 'var(--rm-brand)', color: '#FFFDF9' }
+                    : { borderColor: 'var(--rm-line)', color: 'var(--rm-muted)' }
+                }
+              >
+                {lbl}
+              </button>
+            );
+          })}
+        </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            <input
-              type="time"
-              value={startTime}
-              onChange={(e) => setStartTime(e.target.value)}
-              className="rm-input font-mono-num rounded-xl px-2.5 py-2 text-xs"
-            />
-            <span className="text-xs" style={{ color: 'var(--rm-muted)' }}>
-              →
-            </span>
-            <input
-              type="time"
-              value={endTime}
-              onChange={(e) => setEndTime(e.target.value)}
-              className="rm-input font-mono-num rounded-xl px-2.5 py-2 text-xs"
-            />
-            <button
-              type="submit"
-              disabled={!subject.trim() || !teacher.trim()}
-              className="rm-btn-primary ml-auto inline-flex items-center gap-1 rounded-xl px-4 py-2 text-xs font-bold disabled:opacity-45"
-            >
-              <Plus className="h-3.5 w-3.5" />
-              {pickText(locale, `${selectedDays.length} দিনে যোগ করুন`, `Add to ${selectedDays.length} day(s)`)}
-            </button>
-          </div>
-        </form>
-      ) : (
-        <div className="space-y-2.5">
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
           <input
-            ref={fileRef}
-            type="file"
-            accept="image/*,application/pdf,.pdf,.txt,.csv,.md,.json"
-            onChange={handleFileUpload}
-            className="hidden"
+            type="text"
+            value={subject}
+            onChange={(e) => setSubject(e.target.value)}
+            placeholder={pickText(locale, 'বিষয় / কোর্স (যেমন: কোর্স ৩০৮)', 'Subject / Course')}
+            className="rm-input rounded-xl px-3 py-2 text-xs"
+          />
+          <input
+            type="text"
+            value={teacher}
+            onChange={(e) => setTeacher(e.target.value)}
+            placeholder={pickText(locale, 'স্যারের নাম', 'Teacher name')}
+            className="rm-input rounded-xl px-3 py-2 text-xs"
+          />
+          <input
+            type="text"
+            value={room}
+            onChange={(e) => setRoom(e.target.value)}
+            placeholder={pickText(locale, 'রুম (ঐচ্ছিক)', 'Room (optional)')}
+            className="rm-input rounded-xl px-3 py-2 text-xs"
+          />
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <input
+            type="time"
+            value={startTime}
+            onChange={(e) => setStartTime(e.target.value)}
+            className="rm-input font-mono-num rounded-xl px-2.5 py-2 text-xs"
+          />
+          <span className="text-xs" style={{ color: 'var(--rm-muted)' }}>
+            →
+          </span>
+          <input
+            type="time"
+            value={endTime}
+            onChange={(e) => setEndTime(e.target.value)}
+            className="rm-input font-mono-num rounded-xl px-2.5 py-2 text-xs"
           />
           <button
-            type="button"
-            disabled={uploading}
-            onClick={() => fileRef.current?.click()}
-            className="rm-btn-secondary rm-press inline-flex w-full items-center justify-center gap-2 rounded-xl border-dashed py-3 text-xs font-semibold disabled:opacity-60"
+            type="submit"
+            disabled={!subject.trim() || !teacher.trim()}
+            className="rm-btn-primary ml-auto inline-flex items-center gap-1 rounded-xl px-4 py-2 text-xs font-bold disabled:opacity-45"
           >
-            {uploading ? (
-              <Loader2 className="h-4 w-4 animate-spin" style={{ color: 'var(--rm-brand)' }} />
-            ) : (
-              <Upload className="h-4 w-4" style={{ color: 'var(--rm-brand)' }} />
-            )}
-            <span>
-              {uploading
-                ? pickText(locale, 'AI রুটিন পড়ছে...', 'AI is reading routine...')
-                : pickText(
-                    locale,
-                    'ক্লাস রুটিনের ছবি, PDF (২ MB) বা ফাইল আপলোড করুন',
-                    'Upload routine image, PDF (<2 MB), or text file',
-                  )}
-            </span>
+            <Plus className="h-3.5 w-3.5" />
+            {pickText(locale, `${selectedDays.length} দিনে যোগ করুন`, `Add to ${selectedDays.length} day(s)`)}
           </button>
-
-          {uploadError && (
-            <p className="text-[11px] font-medium" style={{ color: 'var(--rm-brand)' }}>
-              {uploadError}
-            </p>
-          )}
-
-          {parsedPreview.length > 0 && (
-            <div
-              className="space-y-2 rounded-xl border p-3"
-              style={{ backgroundColor: 'var(--rm-paper)', borderColor: 'var(--rm-line)' }}
-            >
-              <p className="text-[11px] font-bold">
-                {pickText(
-                  locale,
-                  `AI ${parsedPreview.length}টি ক্লাস পেয়েছে — সেভ করার আগে যাচাই করুন:`,
-                  `Found ${parsedPreview.length} class(es) — review before saving:`,
-                )}
-              </p>
-              <div className="max-h-44 space-y-1 overflow-y-auto">
-                {parsedPreview.map((c, idx) => (
-                  <label
-                    key={idx}
-                    className="flex cursor-pointer items-center gap-2 rounded-lg border px-2.5 py-1.5 text-[11px]"
-                    style={{ borderColor: 'var(--rm-line)', backgroundColor: 'var(--rm-card)' }}
-                  >
-                    <input
-                      type="checkbox"
-                      checked={!previewExcluded[idx]}
-                      onChange={() =>
-                        setPreviewExcluded((prev) => ({ ...prev, [idx]: !prev[idx] }))
-                      }
-                      className="h-3.5 w-3.5 rounded accent-[#C84B31]"
-                    />
-                    <span
-                      className="shrink-0 rounded px-1.5 py-0.5 text-[10px] font-bold text-[#FFFDF9]"
-                      style={{ backgroundColor: 'var(--rm-brand)' }}
-                    >
-                      {dayLabels[c.dayOfWeek] ?? c.dayOfWeek}
-                    </span>
-                    <span className="font-mono-num shrink-0 text-[10px]">
-                      {formatClockTime(c.startTime, clockFormat)}–{formatClockTime(c.endTime, clockFormat)}
-                    </span>
-                    <span className="truncate font-medium">
-                      {c.subject} • {c.teacher}
-                    </span>
-                  </label>
-                ))}
-              </div>
-              <button
-                type="button"
-                onClick={handleSaveParsedPreview}
-                className="rm-btn-primary inline-flex w-full items-center justify-center gap-1 rounded-xl py-2 text-xs font-bold"
-              >
-                <Check className="h-3.5 w-3.5" />
-                {pickText(locale, 'রুটিন সেভ করুন', 'Save Routine')}
-              </button>
-            </div>
-          )}
         </div>
-      )}
+      </form>
 
       {/* Weekly Routine Viewer */}
       {classRoutine.length > 0 && (
